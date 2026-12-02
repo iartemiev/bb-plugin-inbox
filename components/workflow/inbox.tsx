@@ -38,12 +38,13 @@ export function actionTarget(thread: PluginSidebarThread): PluginThreadActionTar
 /** A tint for tiles and badges, from bb's own palette. */
 const tint = (color: string) => `color-mix(in oklab, var(${color}) 16%, transparent)`;
 
-export const PR_STATE: Record<string, { label: string; color: string }> = {
-  open: { label: "Open", color: "--success" },
-  draft: { label: "Draft", color: "--muted-foreground" },
-  merged: { label: "Merged", color: "--pr-merged" },
-  closed: { label: "Closed", color: "--destructive-text" },
+export const PR_STATE: Record<string, { label: string; color: string; icon: string }> = {
+  open: { label: "Open", color: "--success", icon: "GitPullRequest" },
+  draft: { label: "Draft", color: "--muted-foreground", icon: "GitPullRequestDraft" },
+  merged: { label: "Merged", color: "--pr-merged", icon: "GitMerge" },
+  closed: { label: "Closed", color: "--destructive-text", icon: "GitPullRequestClosed" },
 };
+export const prState = (pr: PullRequest) => PR_STATE[pr.state] ?? PR_STATE.open!;
 
 /** Why an item is here, as a tile (icon + color) and one short line. */
 export function describeReason(reason: Reason): { icon: string; color: string; text: string } | null {
@@ -53,7 +54,11 @@ export function describeReason(reason: Reason): { icon: string; color: string; t
     case "dispatcher-replied":
       return { icon: "MessageSquare", color: "--attention", text: "The dispatcher has a question" };
     case "pr-ready":
-      return { icon: "GitPullRequest", color: "--success", text: "Ready for review" };
+      return {
+        icon: "GitPullRequest",
+        color: "--success",
+        text: reason.ready > 1 ? `${reason.ready} PRs ready for review` : "Ready for review",
+      };
     case "finished":
       return reason.unread
         ? { icon: "CircleCheck", color: "--timeline-accent", text: "Finished · new reply" }
@@ -73,17 +78,54 @@ export function describeReason(reason: Reason): { icon: string; color: string; t
 }
 
 
-/** "#7543" with the PR's state color; the state word for anything but open. */
+/** A PR's state: its icon in the state's color. */
+export function PrStateIcon({ pr, className }: { pr: PullRequest; className?: string }) {
+  const state = prState(pr);
+  return <Icon name={state.icon} fallback="GitPullRequest" className={cn("size-3 shrink-0", className)} style={{ color: `var(${state.color})` }} />;
+}
+
+/** "#7543 Draft" in the PR's state color. */
 export function PrBadge({ pr, className }: { pr: PullRequest; className?: string }) {
-  const state = PR_STATE[pr.state] ?? PR_STATE.open!;
+  const state = prState(pr);
   return (
     <span
       className={cn("inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium tabular-nums", className)}
       style={{ background: tint(state.color), color: `var(${state.color})` }}
       title={`PR #${pr.number}: ${pr.title} (${state.label.toLowerCase()})`}
     >
-      <Icon name="GitPullRequest" className="size-3" />#{pr.number}
-      {pr.state !== "open" ? <span className="font-normal opacity-90">{state.label}</span> : null}
+      <PrStateIcon pr={pr} />#{pr.number}
+      <span className="font-normal opacity-90">{state.label}</span>
+    </span>
+  );
+}
+
+/**
+ * A row's PRs in one badge. One PR: its number and state. Several: how many,
+ * a dot per PR in its state's color, tinted by the most relevant one; the
+ * tooltip lists them all.
+ */
+export function PrSummary({ prs, className }: { prs: readonly PullRequest[]; className?: string }) {
+  const first = prs[0];
+  if (!first) return null;
+  if (prs.length === 1) return <PrBadge pr={first} className={className} />;
+  const lead = prState(first);
+  const counts = new Map<string, number>();
+  for (const pr of prs) counts.set(prState(pr).label, (counts.get(prState(pr).label) ?? 0) + 1);
+  const summary = [...counts].map(([label, n]) => `${n} ${label.toLowerCase()}`).join(", ");
+  return (
+    <span
+      className={cn("inline-flex h-5 shrink-0 items-center gap-1.5 rounded px-1.5 text-[11px] font-medium tabular-nums", className)}
+      style={{ background: tint(lead.color), color: `var(${lead.color})` }}
+      title={[`${prs.length} PRs: ${summary}`, ...prs.map((pr) => `#${pr.number} ${pr.title} (${prState(pr).label.toLowerCase()})`)].join("\n")}
+      aria-label={`${prs.length} pull requests: ${summary}`}
+    >
+      <PrStateIcon pr={first} />
+      {prs.length} PRs
+      <span aria-hidden className="flex items-center gap-[3px]">
+        {prs.slice(0, 5).map((pr) => (
+          <span key={pr.url} className="size-1.5 rounded-full" style={{ background: `var(${prState(pr).color})` }} />
+        ))}
+      </span>
     </span>
   );
 }
@@ -138,7 +180,6 @@ const InboxRow = memo(function InboxRow({
   const done = settled(item);
   const fresh = item.group === "needs-you" && (item.thread.isUnread || item.thread.hasPendingInteraction);
   const reason = describeReason(item.reason);
-  const pr = item.pr;
   const doneAction = item.group === "done"
     ? { label: "Reopen", icon: "Inbox", run: () => onSetDone(item, false) }
     : item.group === "needs-you"
@@ -193,7 +234,7 @@ const InboxRow = memo(function InboxRow({
               {reason && !done ? (
                 <span className="min-w-0 truncate before:mr-1.5 before:content-['·']">{reason.text}</span>
               ) : null}
-              {pr ? <PrBadge pr={pr} className="ml-auto" /> : null}
+              <PrSummary prs={item.prs} className="ml-auto" />
             </span>
           </span>
         </button>

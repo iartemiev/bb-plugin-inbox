@@ -4,11 +4,16 @@ A bb plugin page for delegating work and keeping track of it.
 
 - **Inbox** in three sections: Needs you, In progress, Done. Only root threads
   appear; sub-threads roll up under their root. An item leaves Needs you only
-  when you act on it: reply, mark it done, archive it, or its PR merges or closes.
+  when you act on it: reply, mark it done, archive it, or all its PRs merge or close.
 - **New task**: describe the work in a sentence. A cheap, fast dispatcher agent
   picks the project, provider and model, and starts the work with
   `bb thread spawn`.
-- **Thread view**: bb's own live chat, with status, branch and PR in the header,
+- **Pull requests**: every PR a thread opened (from its own `gh pr create`
+  runs), not just the one on its current branch, with state read through your
+  `gh` login. Inbox rows show one PR's number and state, or "N PRs" with a dot
+  per PR in its state's color.
+- **Thread view**: bb's own live chat, under a header with status, details
+  (project, branch, agent, when it started, what routed it) and its PRs,
   and a Threads tab in bb's side panel (show or hide it) with the thread's family:
   the dispatcher that routed it, its parents and every sub-thread. Any of them
   opens in place; back and forward work as usual.
@@ -49,6 +54,8 @@ In the inbox list, J/K or ↑/↓ move; Esc closes a thread.
 ## Layout
 
 - `server.ts`: dispatch, done state, dispatcher config, linking dispatchers to the threads they start.
+- `server/pull-requests.ts`: finds the PRs each thread opened and reads their state.
+- `lib/contract.ts`: the RPC contract and schemas shared by server and app.
 - `app.tsx`: the page, settings section, commands and icons.
 - `lib/inbox.ts`: the rules that sort threads into the three sections.
 - `components/workflow/`: inbox, thread detail, compose view and settings.

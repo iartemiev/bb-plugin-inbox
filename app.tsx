@@ -93,7 +93,7 @@ function ThreadsTab({ subPath }: PluginNavPanelProps) {
 function WorkflowPage({ subPath }: PluginNavPanelProps) {
   const navigate = useBbNavigate();
   const now = useNow();
-  const { items, routes, threadById, lineage, archivedMore, setDone, dispatch, dispatcherLabel, projectName, loading } =
+  const { items, routes, threadById, lineage, archivedMore, pullRequestsOf, setDone, dispatch, dispatcherLabel, projectName, loading } =
     useInbox();
 
   const [inboxWidth, setInboxWidth] = usePersistentState("inbox-width", INBOX_WIDTH.default);
@@ -279,6 +279,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
             lineage={lineage}
             routes={routes}
             projectName={projectName}
+            pullRequestsOf={pullRequestsOf}
             dispatcherLabel={dispatcherLabel}
             inboxHidden={!inboxOpen}
             onShowInbox={() => setInboxOpen(true)}
