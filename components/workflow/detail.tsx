@@ -18,6 +18,7 @@ import { isBusy, type Group, type InboxItem } from "@/lib/inbox";
 import { actionTarget, describeReason } from "./inbox";
 
 const STATUS: Record<Group, { label: string; dot: string }> = {
+  dispatching: { label: "Dispatching", dot: "bg-[var(--timeline-accent)] animate-pulse" },
   "needs-you": { label: "Needs you", dot: "bg-[var(--attention)]" },
   "in-progress": { label: "In progress", dot: "bg-[var(--timeline-accent)] animate-pulse" },
   done: { label: "Done", dot: "bg-[var(--success)]" },
@@ -131,6 +132,10 @@ export function Detail({
   const [activeId, setActiveId] = useState(item.thread.id);
   useEffect(() => setActiveId(item.thread.id), [item.thread.id]);
   const active = [item.thread, ...item.descendants].find((t) => t.id === activeId) ?? item.thread;
+  // The dispatcher that started this work, shown in place of the chat on request.
+  const [showDispatcher, setShowDispatcher] = useState(false);
+  useEffect(() => setShowDispatcher(false), [item.thread.id]);
+  const chatId = showDispatcher && item.dispatchedBy ? item.dispatchedBy : active.id;
 
   // Reading a reply here counts as reading it in bb (the sidebar's unread dot
   // clears). It doesn't close the item: only "Mark done" or a reply does.
@@ -165,7 +170,24 @@ export function Detail({
             </span>
             {reason && item.group !== "done" ? <Chip icon={reason.icon}>{reason.text}</Chip> : null}
             {item.isDispatcher ? <Chip icon="workflow/send">{dispatcherLabel ? `Dispatcher · ${dispatcherLabel}` : "Dispatcher"}</Chip> : null}
-            {item.dispatchedBy ? <Chip icon="workflow/send">Dispatched</Chip> : null}
+            {item.dispatchedBy ? (
+              <button
+                type="button"
+                aria-pressed={showDispatcher}
+                onClick={() => setShowDispatcher((v) => !v)}
+                title="See how the dispatcher routed this"
+                className={cn(
+                  "inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                  showDispatcher
+                    ? "bg-state-active text-foreground"
+                    : "bg-[var(--surface-recessed)] text-muted-foreground hover:bg-state-hover hover:text-foreground",
+                )}
+              >
+                <Icon name="workflow/send" className="size-3.5" />
+                Dispatched
+                <span className="underline decoration-dotted underline-offset-2">view dispatcher</span>
+              </button>
+            ) : null}
             {!item.isDispatcher && project ? <Chip icon="Folder">{project}</Chip> : null}
             {branch ? (
               <Chip icon="GitBranch" title={branch}>
@@ -215,13 +237,27 @@ export function Detail({
           </Button>
         </div>
       </header>
-      <SubThreads item={item} activeId={active.id} onOpen={setActiveId} />
+      {showDispatcher ? (
+        <div className="flex items-center gap-2 border-b border-[var(--border-seam)] bg-[var(--surface-recessed)] px-6 py-2 text-xs text-muted-foreground">
+          <Icon name="workflow/send" className="size-3.5" />
+          <span className="flex-1">Viewing the dispatcher that routed this request.</span>
+          <button
+            type="button"
+            onClick={() => setShowDispatcher(false)}
+            className="cursor-pointer rounded-sm font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          >
+            Back to the thread
+          </button>
+        </div>
+      ) : (
+        <SubThreads item={item} activeId={active.id} onOpen={setActiveId} />
+      )}
       <div className="min-h-0 flex-1">
         {/* bb's thread page centers its composer at reading width; an embedded
             chat doesn't, so match it here. */}
         <ThreadChat
-          key={active.id}
-          threadId={active.id}
+          key={chatId}
+          threadId={chatId}
           variant="full"
           className="[&_[data-app-composer]]:mx-auto [&_[data-app-composer]]:max-w-[728px]"
         />

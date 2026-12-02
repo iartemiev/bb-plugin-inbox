@@ -3,8 +3,9 @@
 //
 // - Only root threads are items. Sub-threads roll up under their root and
 //   never ask for the user on their own. Their parent handles them.
-// - A dispatcher stands in for the work until it starts a thread. From then
-//   on its workers replace it, unless it is waiting on you.
+// - "Dispatching": a dispatcher still deciding where your request goes. It
+//   stands in for the work until it starts a thread; then its workers replace
+//   it (and the server archives it), unless it stopped to ask you something.
 // - "In progress": anything in the tree is running, or a dispatcher is still
 //   deciding.
 // - "Needs you": the root waits on a question or approval, or nothing in its
@@ -19,7 +20,7 @@ import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import type { Route } from "../server";
 import type { PullRequest } from "./pull-requests";
 
-export type Group = "needs-you" | "in-progress" | "done";
+export type Group = "dispatching" | "needs-you" | "in-progress" | "done";
 
 export type Reason =
   | { kind: "question" }
@@ -119,7 +120,7 @@ export function buildInbox(
     } else if (dispatch) {
       // Still deciding, or it stopped without starting anything (usually a question for you).
       if (isBusy(thread)) {
-        group = "in-progress";
+        group = "dispatching";
         reason = { kind: "dispatching" };
       } else if (markedDone) {
         group = "done";

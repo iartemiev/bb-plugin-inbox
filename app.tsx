@@ -103,9 +103,10 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
   // Keyboard order follows what's on screen: section order, collapsed sections skipped.
   const ordered = useMemo(() => {
     const searching = query.trim().length > 0;
-    return GROUPS.flatMap((g) =>
+    const dispatching = visible.filter((i) => i.group === "dispatching");
+    return dispatching.concat(GROUPS.flatMap((g) =>
       !searching && collapsedGroups.includes(g.id) ? [] : visible.filter((i) => i.group === g.id),
-    );
+    ));
   }, [visible, collapsedGroups, query]);
 
   // Selection lives in the URL (…/workflow/<threadId>); …/workflow/new is the compose view.

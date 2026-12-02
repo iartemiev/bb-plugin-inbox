@@ -229,6 +229,56 @@ function Section({
   );
 }
 
+/**
+ * Requests a dispatcher is still routing: a small strip above the sections,
+ * only while there are any. Each opens the dispatcher's chat.
+ */
+function Dispatching({
+  items,
+  selectedId,
+  now,
+  onSelect,
+}: {
+  items: readonly InboxItem[];
+  selectedId: string | null;
+  now: number;
+  onSelect: (threadId: string) => void;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <section aria-label="Dispatching" className="mx-3 mb-2 mt-1 rounded-xl border border-[var(--border-seam)] bg-background/50 p-1">
+      <h2 className="flex items-center gap-1.5 px-2 pb-0.5 pt-1.5 text-[11px] font-medium text-muted-foreground">
+        <Icon name="workflow/send" className="size-3" />
+        Dispatching
+      </h2>
+      <ul className="flex flex-col">
+        {items.map((item) => (
+          <li key={item.thread.id}>
+            <button
+              type="button"
+              data-thread-id={item.thread.id}
+              aria-current={item.thread.id === selectedId ? "true" : undefined}
+              onClick={() => onSelect(item.thread.id)}
+              className={cn(
+                "flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                item.thread.id === selectedId && "bg-state-active hover:bg-state-active",
+              )}
+            >
+              <span className="flex size-4 shrink-0 items-center justify-center">
+                <ThreadStatusGlyph indicator="runtime" size="compact" />
+              </span>
+              <span className="min-w-0 flex-1 truncate text-[13px]">
+                <ThreadTitle threadId={item.thread.id} />
+              </span>
+              <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{relativeTime(item.sortAt, now)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** Project chips under the search: "All" plus each project that has items. */
 function ProjectFilter({
   projects,
@@ -295,7 +345,7 @@ export const InboxPane = forwardRef<
   const { providers } = useProviders();
   const providerById = useMemo(() => new Map(providers.map((p) => [p.id, p])), [providers]);
   const byGroup = useMemo(() => {
-    const by: Record<Group, InboxItem[]> = { "needs-you": [], "in-progress": [], done: [] };
+    const by: Record<Group, InboxItem[]> = { dispatching: [], "needs-you": [], "in-progress": [], done: [] };
     for (const item of items) by[item.group].push(item);
     return by;
   }, [items]);
@@ -369,6 +419,7 @@ export const InboxPane = forwardRef<
       <ProjectFilter projects={projects} value={props.projectFilter} onChange={props.onProjectFilterChange} />
 
       <div ref={ref} className="min-h-0 flex-1 overflow-y-auto pb-6">
+        <Dispatching items={byGroup.dispatching} selectedId={selectedId} now={now} onSelect={props.onSelect} />
         {filtering && items.length === 0 ? (
           <p className="px-5 py-6 text-sm text-muted-foreground">Nothing matches.</p>
         ) : (

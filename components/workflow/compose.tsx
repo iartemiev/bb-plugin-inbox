@@ -6,12 +6,14 @@ import {
   experimental_ProviderIcon as ProviderIcon,
   experimental_ThreadStatusGlyph as ThreadStatusGlyph,
   experimental_useProviders as useProviders,
+  useBbNavigate,
   experimental_VoiceInputTextarea as VoiceInputTextarea,
   ThreadTitle,
   type PluginSidebarThread,
 } from "@get-bb/plugin-sdk/app";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { cn } from "@/lib/utils";
 import { isBusy } from "@/lib/inbox";
 import { relativeTime, usePersistentState } from "@/lib/use-workflow";
 import type { Route } from "../../server";
@@ -32,7 +34,8 @@ function Recent({
   projectName: ReadonlyMap<string, string>;
 }) {
   const recent = [...routes]
-    .filter((r) => threadById.has(r.dispatcherThreadId))
+    // Dispatchers are archived once they hand off, so keep anything we can still show.
+    .filter((r) => threadById.has(r.dispatcherThreadId) || r.workerThreadIds.some((id) => threadById.has(id)))
     .sort((a, b) => b.createdAt - a.createdAt)
     .slice(0, RECENT);
   if (recent.length === 0) return null;
@@ -42,10 +45,11 @@ function Recent({
       <h2 className="px-1 pb-2 text-xs font-medium text-muted-foreground">Recently dispatched</h2>
       <ul className="flex flex-col divide-y divide-[var(--border-seam)] overflow-hidden rounded-xl border border-[var(--border-seam)]">
         {recent.map((route) => {
-          const dispatcher = threadById.get(route.dispatcherThreadId)!;
+          const dispatcher = threadById.get(route.dispatcherThreadId);
           const workers = route.workerThreadIds.flatMap((id) => threadById.get(id) ?? []);
-          const deciding = isBusy(dispatcher);
+          const deciding = !!dispatcher && isBusy(dispatcher);
           const target = workers[0] ?? dispatcher;
+          if (!target) return null;
           return (
             <li key={route.dispatcherThreadId}>
               <button
@@ -65,7 +69,7 @@ function Recent({
                         ? `Started ${workers.length} threads`
                         : workers.length === 1
                           ? `Handed off to ${projectName.get(workers[0]!.projectId) ?? "a project"}`
-                          : dispatcher.hasPendingInteraction || dispatcher.isUnread
+                          : dispatcher?.hasPendingInteraction || dispatcher?.isUnread
                             ? "The dispatcher has a question"
                             : "Not handed off"}
                   </span>
@@ -82,50 +86,65 @@ function Recent({
 }
 
 
+/** What you just sent: the dispatcher's thread id (null while sending) and your words. */
+type LastSent = { dispatcherId: string | null; text: string };
+
 /**
- * What you just dispatched, and where it went. It starts as the dispatcher
- * (link to watch it think), then turns into the thread(s) it started, with
- * project and agent, one click away.
+ * What you just dispatched, and where it went. It reads the dispatch record,
+ * not just bb's thread list, so it keeps working after the dispatcher hands off
+ * and is archived.
  */
 function JustSent({
-  dispatcherId,
+  sent,
   routes,
   threadById,
   projectName,
   onOpen,
   onDismiss,
 }: {
-  dispatcherId: string;
+  sent: LastSent;
   routes: readonly Route[];
   threadById: ReadonlyMap<string, PluginSidebarThread>;
   projectName: ReadonlyMap<string, string>;
   onOpen: (threadId: string) => void;
   onDismiss: () => void;
 }) {
+  const navigate = useBbNavigate();
   const { providers } = useProviders();
-  const dispatcher = threadById.get(dispatcherId);
-  if (!dispatcher) return null;
-  const route = routes.find((r) => r.dispatcherThreadId === dispatcherId);
+  const { dispatcherId } = sent;
+  const dispatcher = dispatcherId ? threadById.get(dispatcherId) : undefined;
+  const route = dispatcherId ? routes.find((r) => r.dispatcherThreadId === dispatcherId) : undefined;
   const workers = (route?.workerThreadIds ?? []).flatMap((id) => threadById.get(id) ?? []);
-  const deciding = workers.length === 0 && isBusy(dispatcher);
-  const asking = workers.length === 0 && !deciding;
+  const state: "sending" | "routing" | "asking" | "started" =
+    workers.length > 0
+      ? "started"
+      : !dispatcherId || !dispatcher || isBusy(dispatcher)
+        ? dispatcherId
+          ? "routing"
+          : "sending"
+        : "asking";
+  const heading = {
+    sending: "Sending to the dispatcher…",
+    routing: "The dispatcher is picking a project and model…",
+    asking: "The dispatcher has a question before it starts",
+    started: workers.length > 1 ? `Started ${workers.length} threads` : "Started",
+  }[state];
 
   return (
-    <div
-      role="status"
-      className="mt-3 overflow-hidden rounded-xl border border-[var(--border-seam)] bg-[var(--surface-recessed-soft-solid)] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1"
+    <section
+      aria-label="Just dispatched"
+      aria-live="polite"
+      className="mt-4 overflow-hidden rounded-2xl border border-[var(--border-seam)] bg-[var(--surface-recessed-soft-solid)] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1"
     >
-      <div className="flex items-center gap-2 px-4 pt-3 text-xs text-muted-foreground">
-        <Icon name="workflow/send" className="size-3.5" />
-        <span className="flex-1">
-          {deciding
-            ? "Sent. The dispatcher is picking a project and model…"
-            : asking
-              ? "The dispatcher has a question before it starts"
-              : workers.length > 1
-                ? `Handed off to ${workers.length} threads`
-                : "Handed off"}
-        </span>
+      <header className="flex items-center gap-2 px-4 pb-2 pt-3 text-xs text-muted-foreground">
+        {state === "started" ? (
+          <Icon name="CircleCheck" className="size-3.5 text-[var(--success)]" />
+        ) : state === "asking" ? (
+          <Icon name="MessageSquare" className="size-3.5 text-[var(--attention)]" />
+        ) : (
+          <ThreadStatusGlyph indicator="runtime" size="compact" />
+        )}
+        <span className={cn("flex-1", state !== "started" && "text-foreground")}>{heading}</span>
         <button
           type="button"
           onClick={onDismiss}
@@ -134,54 +153,82 @@ function JustSent({
         >
           <Icon name="X" className="size-3.5" />
         </button>
-      </div>
-      <ul className="flex flex-col px-1.5 pb-1.5 pt-1.5">
-        {(workers.length ? workers : [dispatcher]).map((thread) => {
-          const provider = providers.find((p) => p.id === thread.providerId);
-          const isWorker = thread.id !== dispatcherId;
-          return (
-            <li key={thread.id}>
-              <button
-                type="button"
-                onClick={() => onOpen(thread.id)}
-                className="group/sent flex w-full cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors duration-150 hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-              >
-                <ThreadStatusGlyph indicator={thread.indicator} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm text-foreground">
-                    <ThreadTitle threadId={thread.id} />
+      </header>
+
+      {state === "started" ? (
+        <ul className="flex flex-col gap-2 px-2 pb-2">
+          {workers.map((thread) => {
+            const provider = providers.find((p) => p.id === thread.providerId);
+            const branch = thread.environment?.branchName;
+            return (
+              <li key={thread.id}>
+                <button
+                  type="button"
+                  onClick={() => onOpen(thread.id)}
+                  className="group/card flex w-full cursor-pointer items-center gap-3.5 rounded-xl border border-[var(--border-seam)] bg-background px-4 py-3.5 text-left shadow-[0_1px_2px_rgb(0_0_0/0.08)] transition-colors duration-150 hover:border-[var(--input)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-recessed)]">
+                    <ProviderIcon providerKind="agent" provider={provider ?? { id: thread.providerId }} aria-hidden className="size-4.5" />
                   </span>
-                  <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                    {isWorker ? (
-                      <>
-                        <ProviderIcon providerKind="agent" provider={provider ?? { id: thread.providerId }} aria-hidden className="size-3.5" />
-                        {provider?.displayName ?? thread.providerId}
-                        <span>·</span>
-                        <Icon name="Folder" className="size-3.5" />
-                        {projectName.get(thread.projectId) ?? "Project"}
-                        {thread.environment?.isWorktree ? (
-                          <>
-                            <span>·</span>
-                            <Icon name="GitBranch" className="size-3.5" />
-                            worktree
-                          </>
-                        ) : null}
-                      </>
-                    ) : (
-                      "Dispatcher"
-                    )}
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2">
+                      <span className="min-w-0 truncate text-[15px] font-medium text-foreground">
+                        <ThreadTitle threadId={thread.id} />
+                      </span>
+                      <ThreadStatusGlyph indicator={thread.indicator} size="compact" />
+                    </span>
+                    <span className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                      <span className="shrink-0">{provider?.displayName ?? thread.providerId}</span>
+                      <span aria-hidden>·</span>
+                      <Icon name="Folder" className="size-3.5 shrink-0" />
+                      <span className="shrink-0">{projectName.get(thread.projectId) ?? "Project"}</span>
+                      {branch ? (
+                        <>
+                          <span aria-hidden>·</span>
+                          <Icon name="GitBranch" className="size-3.5 shrink-0" />
+                          <span className="min-w-0 truncate" title={branch}>
+                            {branch}
+                          </span>
+                        </>
+                      ) : null}
+                    </span>
                   </span>
-                </span>
-                <span className="flex items-center gap-1 text-xs font-medium text-foreground opacity-80 transition-opacity group-hover/sent:opacity-100">
-                  {isWorker ? "Open" : deciding ? "Watch" : "Answer"}
-                  <Icon name="workflow/arrow-right" className="size-3.5" />
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
+                  <span className="flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors duration-150 group-hover/card:bg-state-hover">
+                    Open
+                    <Icon name="workflow/arrow-right" className="size-3.5" />
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <div className="flex items-start gap-3 px-4 pb-3.5">
+          <p className="line-clamp-2 min-w-0 flex-1 border-l-2 border-[var(--border-seam)] pl-3 text-sm leading-6 text-muted-foreground">
+            {sent.text}
+          </p>
+          {dispatcherId && dispatcher ? (
+            <Button size="sm" variant={state === "asking" ? "default" : "secondary"} onClick={() => onOpen(dispatcherId)} className="shrink-0 gap-1">
+              {state === "asking" ? "Answer" : "Watch"}
+              <Icon name="workflow/arrow-right" className="size-3.5" />
+            </Button>
+          ) : null}
+        </div>
+      )}
+
+      {state === "started" && dispatcherId ? (
+        <footer className="border-t border-[var(--border-seam)] px-4 py-2 text-xs text-muted-foreground">
+          Routed by the dispatcher ·{" "}
+          <button
+            type="button"
+            onClick={() => navigate.toThread(dispatcherId)}
+            className="cursor-pointer underline decoration-dotted underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          >
+            see how it decided
+          </button>
+        </footer>
+      ) : null}
+    </section>
   );
 }
 
@@ -209,7 +256,10 @@ export function ComposeView({
   const [sending, setSending] = useState(false);
   const [voiceActive, setVoiceActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [lastSent, setLastSent] = usePersistentState<string | null>("last-dispatch", null);
+  const [storedSent, setLastSent] = usePersistentState<LastSent | string | null>("last-dispatch", null);
+  // Older versions stored just the id.
+  const lastSent: LastSent | null =
+    typeof storedSent === "string" ? { dispatcherId: storedSent, text: "" } : storedSent;
   const boxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -219,13 +269,18 @@ export function ComposeView({
   const canSend = text.trim().length > 0 && !sending && !voiceActive;
   const send = async () => {
     if (!canSend) return;
+    const words = text.trim();
     setSending(true);
     setError(null);
+    // Show the card at once; it fills in as the dispatcher starts and routes.
+    setLastSent({ dispatcherId: null, text: words });
+    setText("");
     try {
-      const threadId = await onDispatch(text.trim());
-      setText("");
-      setLastSent(threadId);
+      const threadId = await onDispatch(words);
+      setLastSent({ dispatcherId: threadId, text: words });
     } catch (cause) {
+      setLastSent(null);
+      setText(words);
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setSending(false);
@@ -291,8 +346,7 @@ export function ComposeView({
         </form>
         {lastSent ? (
           <JustSent
-            key={lastSent}
-            dispatcherId={lastSent}
+            sent={lastSent}
             routes={routes}
             threadById={threadById}
             projectName={projectName}
@@ -302,7 +356,7 @@ export function ComposeView({
         ) : null}
 
         <Recent
-          routes={routes.filter((r) => r.dispatcherThreadId !== lastSent)}
+          routes={routes.filter((r) => r.dispatcherThreadId !== lastSent?.dispatcherId)}
           threadById={threadById}
           now={now}
           onOpen={onOpen}

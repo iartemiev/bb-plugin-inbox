@@ -1,13 +1,14 @@
 // bb-plugin-workflow: an inbox for delegated work.
 //
-// You write what needs doing. The page starts a hidden *dispatcher* thread on
+// You write what needs doing. The page starts a *dispatcher* thread on
 // a cheap, fast model. The dispatcher picks the project, takes a short look,
 // chooses a provider and model itself, and starts the work with bb's own
 // `bb thread spawn`. No routing rules and no extra commands: the guidance is
 // only the dispatcher's own instructions below.
 //
 // We link a dispatcher to the threads it starts from its final reply, which
-// names them as @thread:<id> references. The workers themselves get nothing
+// names them as @thread:<id> references, then archive it: it's visible while
+// it works (so the inbox can show it) and out of the way once it hands off. The workers themselves get nothing
 // from this plugin; the inbox reads bb's own thread state.
 import { z } from "zod";
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
@@ -146,7 +147,11 @@ export default async function plugin(bb: BbPluginApi) {
     if (!route || !lastAssistantText) return;
     const started = [...lastAssistantText.matchAll(/@thread:(thr_[a-z0-9]+)/g)].map((m) => m[1]!);
     const fresh = [...new Set(started)].filter((id) => id !== thread.id && !route.workerThreadIds.includes(id));
-    if (fresh.length) await save({ ...route, workerThreadIds: [...route.workerThreadIds, ...fresh] });
+    if (!fresh.length) return; // No hand-off: it's asking you something, so it stays in the inbox.
+    await save({ ...route, workerThreadIds: [...route.workerThreadIds, ...fresh] });
+    // Handed off: archive the dispatcher so it leaves bb's sidebar. Its threads
+    // link back to it, and an archived thread's chat still opens.
+    await bb.sdk.threads.archive({ threadId: thread.id }).catch((cause) => bb.log.warn(`archive ${thread.id}: ${cause}`));
   });
 
   bb.rpc.register(rpcContract, {
@@ -174,7 +179,8 @@ export default async function plugin(bb: BbPluginApi) {
         model: current.model,
         ...(current.reasoningLevel ? { reasoningLevel: current.reasoningLevel } : {}),
         permissionMode: "full",
-        visibility: "hidden",
+        // Visible, so bb's thread list (and our inbox) see it while it works.
+        visibility: "visible",
         prompt: text,
         pluginMetadata: { workflow: "dispatcher" },
       });
