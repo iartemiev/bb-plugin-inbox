@@ -119,7 +119,14 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
   // Selection lives in the URL (…/workflow/<threadId>); …/workflow/new is the compose view.
   const urlId = subPath ? decodeURIComponent(subPath.split("/")[0] ?? "") : "";
   const viewId = urlId === COMPOSE ? "" : urlId;
-  const selected = items.find((i) => i.thread.id === viewId) ?? null;
+  // Any thread can be open: an inbox item, one of its sub-threads, or a
+  // dispatcher. `selected` is the inbox item it belongs to, which the inbox
+  // highlights; an archived one shows without opening the Archived section.
+  const selected = viewId
+    ? (items.find((i) => i.thread.id === viewId) ??
+      items.find((i) => i.descendants.some((d) => d.id === viewId)) ??
+      null)
+    : null;
   // Opening an item or the compose view adds a history entry, so bb's back and
   // forward walk them like native threads. Automatic moves (following a
   // dispatcher, restoring where you were) replace the current entry instead.
@@ -142,17 +149,10 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
     else select(lastOpen, { replace: true });
   }, [urlId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A dispatcher you were watching hands off and leaves the list: follow it to its first thread.
-  useEffect(() => {
-    if (!viewId || selected) return;
-    const handedTo = routes.find((r) => r.dispatcherThreadId === viewId)?.workerThreadIds[0];
-    if (handedTo && items.some((i) => i.thread.id === handedTo)) select(handedTo, { replace: true });
-  }, [viewId, selected, routes, items, select]);
-
   // Marking done moves on to the next thing that needs you, like an email inbox.
   const markDone = useCallback(
     async (item: InboxItem, done: boolean) => {
-      if (done && item.thread.id === viewId) {
+      if (done && item.thread.id === selected?.thread.id) {
         const queue = items.filter((i) => i.group === "needs-you");
         const at = queue.findIndex((i) => i.thread.id === item.thread.id);
         const next = queue[at + 1] ?? queue[at - 1];
@@ -161,7 +161,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
       }
       await setDone(item.thread.id, done);
     },
-    [items, viewId, select, compose, setDone],
+    [items, selected, select, compose, setDone],
   );
 
   const toggleGroup = useCallback(
@@ -205,7 +205,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
   // Only what has to be local: moving through the list while it has focus, and Esc.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
-    if (event.key === "Escape" && selected) {
+    if (event.key === "Escape" && viewId) {
       event.preventDefault();
       compose();
       return;
@@ -243,7 +243,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
               onSelect={select}
               onSetDone={markDone}
               onCompose={compose}
-              composing={!selected}
+              composing={!viewId}
               onCollapse={() => setInboxOpen(false)}
               loading={loading}
               archivedMore={archivedMore}
@@ -253,15 +253,20 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
         </>
       ) : null}
       <main className="min-w-0 flex-1">
-        {selected ? (
+        {viewId ? (
           <Detail
-            key={selected.thread.id}
+            key={viewId}
+            threadId={viewId}
             item={selected}
-            project={projectName.get(selected.thread.projectId)}
+            threadById={threadById}
+            lineage={lineage}
+            routes={routes}
+            projectName={projectName}
             dispatcherLabel={dispatcherLabel}
             inboxHidden={!inboxOpen}
             onShowInbox={() => setInboxOpen(true)}
-            onSetDone={(done) => void markDone(selected, done)}
+            onSetDone={(item, done) => void markDone(item, done)}
+            onOpen={select}
             onClose={compose}
           />
         ) : (

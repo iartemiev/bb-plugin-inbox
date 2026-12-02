@@ -8,7 +8,12 @@ A bb plugin page for delegating work and keeping track of it.
 - **New task**: describe the work in a sentence. A cheap, fast dispatcher agent
   picks the project, provider and model, and starts the work with
   `bb thread spawn`.
-- **Thread view**: bb's own live chat, with status, branch and PR in the header.
+- **Thread view**: bb's own live chat, with status, branch and PR in the header,
+  and a Threads panel on the right (show or hide it) with the thread's family:
+  the dispatcher that routed it, its parents and every sub-thread. Any of them
+  opens in place; back and forward work as usual.
+- **Archived**: archived roots, including dispatchers once they hand off, in a
+  section below Done that starts collapsed.
 
 Product notes are in [PRODUCT.md](PRODUCT.md); early mockups are in
 [docs/mockups](docs/mockups).

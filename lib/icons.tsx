@@ -21,7 +21,11 @@ const svg = (paths: string[]) =>
     );
   };
 
-export const ICON = { send: "workflow/send", arrowRight: "workflow/arrow-right" } as const;
+export const ICON = {
+  send: "workflow/send",
+  arrowRight: "workflow/arrow-right",
+  panelRight: "workflow/panel-right",
+} as const;
 
 export function registerWorkflowIcons(app: PluginAppBuilder) {
   app.experimental_icons.register({
@@ -32,4 +36,8 @@ export function registerWorkflowIcons(app: PluginAppBuilder) {
     ]),
   });
   app.experimental_icons.register({ name: ICON.arrowRight, component: svg(["M5 12h14", "m12 5 7 7-7 7"]) });
+  app.experimental_icons.register({
+    name: ICON.panelRight,
+    component: svg(["M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M15 3v18"]),
+  });
 }
