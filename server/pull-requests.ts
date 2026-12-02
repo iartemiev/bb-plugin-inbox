@@ -1,0 +1,180 @@
+// Every pull request a thread opened, not just the one for its current branch.
+//
+// bb's GitHub PR Status plugin tracks one PR per environment: whichever PR
+// belongs to the branch the worktree is on now. A thread that opens several
+// PRs from different branches only shows the last one there. So we read the
+// thread's own events for GitHub PR links, keep only PRs a command of its own created (`gh pr create` printed the link),
+// keep those in the project's repository, and ask GitHub for each one's state with
+// the local `gh` login.
+//
+// Threads are scanned once, then only for new events after each turn.
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { z } from "zod";
+import { threadPullRequestSchema, type ThreadPullRequest } from "../lib/contract";
+import type { BbPluginApi } from "@get-bb/plugin-sdk";
+
+const run = promisify(execFile);
+
+const PR_URL = /https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/g;
+const SCANS_KEY = "pr-scans-v2";
+const PAGE = 100; // bb's limit per request
+/** Don't read more than this many events of one thread in one go. */
+const MAX_PAGES = 300;
+/** How long a PR's state is trusted before asking GitHub again. */
+const FRESH_MS = 60_000;
+const SETTLED_FRESH_MS = 30 * 60_000;
+
+const scanSchema = z.object({ seq: z.number(), urls: z.array(z.string()) });
+type Scan = z.infer<typeof scanSchema>;
+
+/** "git@github.com:owner/name.git" or "https://github.com/owner/name" → "owner/name". */
+function repoOf(remote: string | null | undefined): string | null {
+  const match = remote?.match(/github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);
+  return match ? `${match[1]}/${match[2]}`.toLowerCase() : null;
+}
+
+export function createPullRequestTracker(bb: BbPluginApi, onChange: () => void) {
+  const scans = new Map<string, Scan>();
+  const states = new Map<string, { pr: ThreadPullRequest; at: number }>();
+  const inflight = new Map<string, Promise<unknown>>();
+  const repoByProject = new Map<string, string | null>();
+  let loaded: Promise<void> | null = null;
+
+  const load = () =>
+    (loaded ??= (async () => {
+      const saved = z.record(z.string(), scanSchema).safeParse(await bb.storage.kv.get(SCANS_KEY));
+      if (saved.success) for (const [id, scan] of Object.entries(saved.data)) scans.set(id, scan);
+    })());
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  const saveSoon = () => {
+    saveTimer ??= setTimeout(() => {
+      saveTimer = null;
+      void bb.storage.kv.set(SCANS_KEY, Object.fromEntries(scans));
+    }, 2000);
+  };
+
+  /** Only one run of `task` per key at a time. */
+  function once<T>(key: string, task: () => Promise<T>): Promise<T> {
+    const running = inflight.get(key) as Promise<T> | undefined;
+    if (running) return running;
+    const next = task().finally(() => inflight.delete(key));
+    inflight.set(key, next);
+    return next;
+  }
+
+  async function projectRepo(projectId: string): Promise<string | null> {
+    if (!repoByProject.has(projectId)) {
+      const project = await bb.sdk.projects.get({ projectId }).catch(() => null);
+      repoByProject.set(projectId, repoOf((project as { gitRemoteUrl?: string | null } | null)?.gitRemoteUrl));
+    }
+    return repoByProject.get(projectId) ?? null;
+  }
+
+  /** Read a thread's new events for PR links. Returns true when it found new ones. */
+  function scan(threadId: string): Promise<boolean> {
+    return once(`scan:${threadId}`, async () => {
+      await load();
+      const thread = await bb.sdk.threads.get({ threadId }).catch(() => null);
+      if (!thread || !("projectId" in thread)) return false;
+      const repo = await projectRepo(thread.projectId);
+      const prev = scans.get(threadId) ?? { seq: 0, urls: [] };
+      const urls = new Set(prev.urls);
+      let seq = prev.seq;
+      for (let page = 0; page < MAX_PAGES; page++) {
+        const rows = await bb.sdk.threads.events.list({
+          threadId,
+          afterSeq: String(seq),
+          limit: String(PAGE),
+          order: "asc",
+        });
+        for (const row of rows) {
+          seq = Math.max(seq, row.seq);
+          // Only PRs this thread opened: a finished command that ran `gh pr create`.
+          // Links it merely read or mentioned don't count.
+          if (row.type !== "item/completed") continue;
+          const item = (row.data as { item?: { type?: string; command?: unknown } }).item;
+          if (item?.type !== "commandExecution" || !/\bgh\s+pr\s+create\b/.test(String(item.command ?? ""))) continue;
+          for (const m of JSON.stringify(item).matchAll(PR_URL)) {
+            const rowRepo = `${m[1]}/${m[2]}`.toLowerCase();
+            if (repo && rowRepo !== repo) continue;
+            urls.add(`https://github.com/${m[1]}/${m[2]}/pull/${m[3]}`);
+          }
+        }
+        if (rows.length < PAGE) break;
+      }
+      const found = urls.size > prev.urls.length;
+      scans.set(threadId, { seq, urls: [...urls] });
+      saveSoon();
+      return found;
+    });
+  }
+
+  /** A PR's current state from GitHub, cached. */
+  function status(url: string): Promise<ThreadPullRequest | null> {
+    const cached = states.get(url);
+    const settled = cached && (cached.pr.state === "merged" || cached.pr.state === "closed");
+    if (cached && Date.now() - cached.at < (settled ? SETTLED_FRESH_MS : FRESH_MS)) return Promise.resolve(cached.pr);
+    return once(`pr:${url}`, async () => {
+      const [, owner, name, number] = url.match(/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/) ?? [];
+      try {
+        const { stdout } = await run(
+          "gh",
+          ["api", `repos/${owner}/${name}/pulls/${number}`, "--jq", "{number,title,state,draft,merged_at,html_url}"],
+          {
+            timeout: 15_000,
+            env: { ...process.env, PATH: `${process.env.PATH ?? ""}:/opt/homebrew/bin:/usr/local/bin:/usr/bin` },
+          },
+        );
+        const raw = JSON.parse(stdout) as {
+          number: number;
+          title: string;
+          state: string;
+          draft: boolean;
+          merged_at: string | null;
+          html_url: string;
+        };
+        const pr: ThreadPullRequest = {
+          number: raw.number,
+          title: raw.title,
+          state: raw.merged_at ? "merged" : raw.state === "closed" ? "closed" : raw.draft ? "draft" : "open",
+          url: raw.html_url,
+          repo: `${owner}/${name}`,
+        };
+        const changed = cached?.pr.state !== pr.state || cached?.pr.title !== pr.title;
+        states.set(url, { pr, at: Date.now() });
+        if (changed && cached) onChange();
+        return pr;
+      } catch (cause) {
+        bb.log.warn(`gh pr ${url}: ${cause instanceof Error ? cause.message : String(cause)}`);
+        return cached?.pr ?? null;
+      }
+    });
+  }
+
+  return {
+    /** Re-scan a thread after it finishes a turn. */
+    async onIdle(threadId: string) {
+      if (await scan(threadId).catch(() => false)) onChange();
+    },
+    /** PRs per thread, for the threads asked about (unscanned ones are scanned now). */
+    async forThreads(threadIds: readonly string[]): Promise<Record<string, ThreadPullRequest[]>> {
+      await load();
+      const ids = [...new Set(threadIds)];
+      // A few at a time: a first scan of a long thread reads many events.
+      for (let i = 0; i < ids.length; i += 6) {
+        await Promise.all(ids.slice(i, i + 6).map((id) => (scans.has(id) ? null : scan(id).catch((cause) => (bb.log.warn(`scan ${id}: ${String(cause)}`), false)))));
+      }
+      const out: Record<string, ThreadPullRequest[]> = {};
+      await Promise.all(
+        ids.map(async (id) => {
+          const urls = scans.get(id)?.urls ?? [];
+          if (!urls.length) return;
+          const prs = (await Promise.all(urls.map(status))).filter((pr): pr is ThreadPullRequest => pr !== null);
+          if (prs.length) out[id] = prs;
+        }),
+      );
+      return out;
+    },
+  };
+}

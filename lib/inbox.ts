@@ -11,8 +11,8 @@
 // - "Needs you": the root waits on a question or approval, or nothing in its
 //   tree is running and you haven't closed it out. Looking at it doesn't
 //   change that; only acting on it does.
-// - "Done": you marked it done (and nothing new has happened since), or its
-//   PR merged or closed.
+// - "Done": you marked it done (and nothing new has happened since), or every
+//   PR it opened merged or closed.
 //
 // - "Archived": archived roots (dispatchers end up here once they hand off).
 //   Loaded a page at a time; the section starts collapsed.
@@ -20,14 +20,14 @@
 // Acting means replying (it goes back to In progress), marking it done, or
 // archiving it.
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
-import type { Route } from "../server";
+import type { Route } from "./contract";
 import type { PullRequest } from "./pull-requests";
 
 export type Group = "dispatching" | "needs-you" | "in-progress" | "done" | "archived";
 
 export type Reason =
   | { kind: "question" }
-  | { kind: "pr-ready"; pr: PullRequest }
+  | { kind: "pr-ready"; pr: PullRequest; ready: number }
   | { kind: "finished"; unread: boolean }
   | { kind: "dispatching" }
   | { kind: "dispatcher-replied" }
@@ -44,7 +44,9 @@ export interface InboxItem {
   isDispatcher: boolean;
   /** For work a dispatcher started: that dispatcher's thread id. */
   dispatchedBy: string | null;
-  /** The most relevant PR anywhere in the tree, whatever its state. */
+  /** Every PR the tree opened, most relevant first (open, draft, merged, closed). */
+  prs: readonly PullRequest[];
+  /** The most relevant of them, whatever its state. */
   pr: PullRequest | null;
   /** When the item last changed in a way worth sorting by. */
   sortAt: number;
@@ -53,20 +55,32 @@ export interface InboxItem {
 const BUSY = new Set(["starting", "active", "stopping", "pending"]);
 export const isBusy = (t: PluginSidebarThread) => BUSY.has(t.status);
 
-/** Most relevant PR in a tree: one ready for review, else open draft, else anything. */
-function treePullRequest(
-  tree: readonly PluginSidebarThread[],
-  prs: ReadonlyMap<string, PullRequest>,
-): PullRequest | null {
-  const found = tree.flatMap((t) => (t.environment?.id && prs.get(t.environment.id)) || []);
-  const rank = (pr: PullRequest) => ({ open: 0, draft: 1, merged: 2, closed: 3 })[pr.state] ?? 4;
-  return found.sort((a, b) => rank(a) - rank(b))[0] ?? null;
+/** Where PRs come from: bb's PR for each environment's branch, and every PR each thread opened. */
+export interface PullRequestSources {
+  byEnvironment: ReadonlyMap<string, PullRequest>;
+  byThread: ReadonlyMap<string, readonly PullRequest[]>;
 }
+
+const PR_RANK: Record<string, number> = { open: 0, draft: 1, merged: 2, closed: 3 };
+
+/** Every PR in a tree, once each: ready for review first, then drafts, then settled ones, newest first within each. */
+export function treePullRequests(tree: readonly PluginSidebarThread[], sources: PullRequestSources): PullRequest[] {
+  const byUrl = new Map<string, PullRequest>();
+  for (const t of tree) {
+    for (const pr of sources.byThread.get(t.id) ?? []) byUrl.set(pr.url, pr);
+    // bb's own read is fresher for its environment's PR.
+    const env = t.environment?.id ? sources.byEnvironment.get(t.environment.id) : undefined;
+    if (env) byUrl.set(env.url, env);
+  }
+  return [...byUrl.values()].sort((a, b) => (PR_RANK[a.state] ?? 4) - (PR_RANK[b.state] ?? 4) || b.number - a.number);
+}
+
+const isSettled = (pr: PullRequest) => pr.state === "merged" || pr.state === "closed";
 
 export function buildInbox(
   threads: readonly PluginSidebarThread[],
   routes: readonly Route[],
-  prs: ReadonlyMap<string, PullRequest>,
+  sources: PullRequestSources,
   done: Readonly<Record<string, number>>,
 ): InboxItem[] {
   const children = new Map<string, PluginSidebarThread[]>();
@@ -99,6 +113,8 @@ export function buildInbox(
 
     const descendants = descendantsOf(thread.id);
     const tree = [thread, ...descendants];
+    const prs = treePullRequests(tree, sources);
+    const pr = prs[0] ?? null;
     if (thread.isArchived) {
       items.push({
         thread,
@@ -107,7 +123,8 @@ export function buildInbox(
         reason: { kind: "archived" },
         isDispatcher: !!dispatch,
         dispatchedBy: dispatcherOf.get(thread.id) ?? null,
-        pr: treePullRequest(tree, prs),
+        prs,
+        pr,
         sortAt: thread.archivedAt ?? thread.updatedAt,
       });
       continue;
@@ -115,20 +132,21 @@ export function buildInbox(
     // Once a dispatcher has started work, its workers stand in for it (it's archived moments later).
     if (dispatch && dispatch.workerThreadIds.length > 0 && !thread.hasPendingInteraction) continue;
 
-    const pr = treePullRequest(tree, prs);
     const running = tree.filter(isBusy).length;
     const base = {
       thread,
       descendants,
       isDispatcher: !!dispatch,
       dispatchedBy: dispatcherOf.get(thread.id) ?? null,
+      prs,
       pr,
       sortAt: thread.latestAttentionAt || thread.updatedAt,
     };
 
     // Marked done, and nothing new has come in since.
     const markedDone = (done[thread.id] ?? 0) >= thread.latestAttentionAt;
-    const prFinished = pr?.state === "merged" || pr?.state === "closed";
+    // Every PR it opened is merged or closed: nothing left to review.
+    const prFinished = prs.length > 0 && prs.every(isSettled);
 
     let group: Group;
     let reason: Reason;
@@ -156,7 +174,7 @@ export function buildInbox(
       reason = { kind: "done", pr };
     } else if (pr?.state === "open") {
       group = "needs-you";
-      reason = { kind: "pr-ready", pr };
+      reason = { kind: "pr-ready", pr, ready: prs.filter((p) => p.state === "open").length };
     } else {
       group = "needs-you";
       reason = { kind: "finished", unread: thread.isUnread };

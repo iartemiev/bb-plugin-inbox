@@ -11,7 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
-import { CONFIG_CHANGED, type DispatcherConfig, type rpcContract } from "../../server";
+import { CONFIG_CHANGED, type DispatcherConfig, type rpcContract } from "@/lib/contract";
 
 function useDispatcherConfig() {
   const rpc = useRpc<typeof rpcContract>();

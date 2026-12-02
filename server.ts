@@ -11,7 +11,22 @@
 // it works (so the inbox can show it) and out of the way once it hands off. The workers themselves get nothing
 // from this plugin; the inbox reads bb's own thread state.
 import { z } from "zod";
-import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
+import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import { createPullRequestTracker } from "./server/pull-requests";
+import {
+  CONFIG_CHANGED,
+  dispatcherConfigSchema,
+  doneSchema,
+  PRS_CHANGED,
+  ROUTES_CHANGED,
+  routeSchema,
+  rpcContract,
+  type DispatcherConfig,
+  type DoneMap,
+  type Route,
+} from "./lib/contract";
+
+export type { DispatcherConfig, DoneMap, Route };
 
 /** Defaults for the dispatcher. Editable on this plugin's page in bb's Settings. */
 const DISPATCHER_DEFAULTS = {
@@ -20,49 +35,6 @@ const DISPATCHER_DEFAULTS = {
   reasoningLevel: null,
 } as const;
 
-/** The dispatcher's setup. An empty `instructions` means "use the default". */
-export const dispatcherConfigSchema = z.object({
-  providerId: z.string().min(1),
-  model: z.string().min(1),
-  reasoningLevel: z.string().nullable(),
-  instructions: z.string().max(50000),
-});
-export type DispatcherConfig = z.infer<typeof dispatcherConfigSchema>;
-
-const routeSchema = z.object({
-  dispatcherThreadId: z.string(),
-  /** Threads this dispatcher started, in order. */
-  workerThreadIds: z.array(z.string()),
-  createdAt: z.number(),
-});
-export type Route = z.infer<typeof routeSchema>;
-
-/** Thread id → when you marked it done (epoch ms). */
-const doneSchema = z.record(z.string(), z.number());
-export type DoneMap = z.infer<typeof doneSchema>;
-
-export const rpcContract = defineRpcContract({
-  state: {
-    input: z.null(),
-    output: z.object({
-      routes: z.array(routeSchema),
-      done: doneSchema,
-      dispatcher: z.object({ providerId: z.string(), model: z.string() }),
-    }),
-  },
-  /** The dispatcher's setup, for the settings section, plus the default instructions. */
-  config: { input: z.null(), output: z.object({ config: dispatcherConfigSchema, defaultInstructions: z.string() }) },
-  setConfig: { input: dispatcherConfigSchema.partial(), output: z.object({ config: dispatcherConfigSchema }) },
-  /** Mark a root thread done (it leaves "Needs you"), or reopen it. */
-  setDone: { input: z.object({ threadId: z.string(), done: z.boolean() }), output: z.object({ ok: z.literal(true) }) },
-  dispatch: {
-    input: z.object({ text: z.string().trim().min(1).max(20000) }),
-    output: z.object({ threadId: z.string() }),
-  },
-});
-
-export const ROUTES_CHANGED = "routes-changed";
-export const CONFIG_CHANGED = "config-changed";
 const CONFIG_KEY = "dispatcher-config";
 const ROUTES_KEY = "dispatches";
 const DONE_KEY = "done";
@@ -142,7 +114,10 @@ export default async function plugin(bb: BbPluginApi) {
 
   // A dispatcher's last reply names the threads it started as @thread:<id>
   // references (bb's own way to point at a thread). When it goes idle, link them.
+  const pullRequests = createPullRequestTracker(bb, () => bb.realtime.publish(PRS_CHANGED, null));
+
   bb.events.on("thread.idle", async ({ thread, lastAssistantText }) => {
+    void pullRequests.onIdle(thread.id);
     const route = routes.get(thread.id);
     if (!route || !lastAssistantText) return;
     const started = [...lastAssistantText.matchAll(/@thread:(thr_[a-z0-9]+)/g)].map((m) => m[1]!);
@@ -160,6 +135,7 @@ export default async function plugin(bb: BbPluginApi) {
       done,
       dispatcher: { providerId: current.providerId, model: current.model },
     }),
+    pullRequests: async ({ threadIds }) => pullRequests.forThreads(threadIds),
     config: async () => ({ config: current, defaultInstructions: DEFAULT_DISPATCHER_INSTRUCTIONS }),
     setConfig: async (patch) => {
       await saveConfig(dispatcherConfigSchema.parse({ ...current, ...patch }));

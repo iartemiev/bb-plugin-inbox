@@ -6,8 +6,8 @@ import {
   useRealtime,
   useRpc,
 } from "@get-bb/plugin-sdk/app";
-import { ROUTES_CHANGED, type DoneMap, type Route, type rpcContract } from "../server";
-import { buildInbox, buildLineage, type InboxItem } from "./inbox";
+import { PRS_CHANGED, ROUTES_CHANGED, type DoneMap, type Route, type ThreadPullRequest, type rpcContract } from "./contract";
+import { buildInbox, buildLineage, treePullRequests, type InboxItem } from "./inbox";
 import { usePullRequests } from "./pull-requests";
 
 /** The plugin's own state: dispatcher hand-offs and what you've marked done. */
@@ -41,6 +41,36 @@ function useWorkflowState() {
   return { ...state, setDone, dispatch };
 }
 
+/** How often open PRs are re-read, so reviews and merges show up without a new turn. */
+const PR_POLL_MS = 60_000;
+/** The server answers for at most this many threads per call. */
+const MAX_PR_THREADS = 300;
+
+/**
+ * Every PR each thread opened, read by our server from the thread's own
+ * events (bb's PR plugin only knows each environment's current branch).
+ */
+function useThreadPullRequests(threadIds: readonly string[]): ReadonlyMap<string, readonly ThreadPullRequest[]> {
+  const rpc = useRpc<typeof rpcContract>();
+  const [byThread, setByThread] = useState<ReadonlyMap<string, readonly ThreadPullRequest[]>>(() => new Map());
+  // A stable key, so new thread objects with the same ids don't refetch.
+  const key = threadIds.slice(0, MAX_PR_THREADS).join(",");
+  const refetch = useCallback(() => {
+    if (!key) return;
+    rpc.call("pullRequests", { threadIds: key.split(",") }).then(
+      (data) => setByThread(new Map(Object.entries(data))),
+      () => {},
+    );
+  }, [rpc, key]);
+  useEffect(() => {
+    refetch();
+    const id = window.setInterval(refetch, PR_POLL_MS);
+    return () => window.clearInterval(id);
+  }, [refetch]);
+  useRealtime(PRS_CHANGED, refetch);
+  return byThread;
+}
+
 const LIFECYCLES = { experimental_lifecycles: ["active", "archived"] } as const;
 
 export function useInbox() {
@@ -54,8 +84,25 @@ export function useInbox() {
     for (const t of threads) if (t.environment?.id && !t.isArchived) ids.add(t.environment.id);
     return [...ids];
   }, [threads]);
-  const prs = usePullRequests(environmentIds);
-  const items = useMemo(() => buildInbox(threads, routes, prs, done), [threads, routes, prs, done]);
+  // Threads that still change: everything not archived. Archived items keep bb's per-branch PR.
+  const liveThreadIds = useMemo(
+    () => threads.filter((t) => !t.isArchived).sort((a, b) => b.updatedAt - a.updatedAt).map((t) => t.id),
+    [threads],
+  );
+  const byEnvironment = usePullRequests(environmentIds);
+  const byThread = useThreadPullRequests(liveThreadIds);
+  const items = useMemo(
+    () => buildInbox(threads, routes, { byEnvironment, byThread }, done),
+    [threads, routes, byEnvironment, byThread, done],
+  );
+  /** PRs one thread opened (its own, not its sub-threads'), for viewing a sub-thread. */
+  const pullRequestsOf = useCallback(
+    (threadId: string) => {
+      const thread = threads.find((t) => t.id === threadId);
+      return thread ? treePullRequests([thread], { byEnvironment, byThread }) : [];
+    },
+    [threads, byEnvironment, byThread],
+  );
   const projectName = useMemo(
     () => new Map(projects.map((p) => [p.id, p.isPersonal ? "Personal" : p.name])),
     [projects],
@@ -71,6 +118,7 @@ export function useInbox() {
     threadById,
     lineage,
     archivedMore,
+    pullRequestsOf,
     setDone,
     dispatch,
     dispatcherLabel,
@@ -95,7 +143,7 @@ export function useThreadFamily() {
 
 /** Text an item can be found by: title, project, branch and PR number. */
 export function searchText(item: InboxItem, projectName: ReadonlyMap<string, string>): string {
-  const pr = item.pr ? `#${item.pr.number} ${item.pr.title}` : "";
+  const pr = item.prs.map((p) => `#${p.number} ${p.title}`).join(" ");
   return [
     item.thread.displayTitle,
     projectName.get(item.thread.projectId),

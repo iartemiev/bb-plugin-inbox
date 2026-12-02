@@ -16,7 +16,7 @@ import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { isBusy } from "@/lib/inbox";
 import { relativeTime, usePersistentState } from "@/lib/use-workflow";
-import type { Route } from "../../server";
+import type { Route } from "@/lib/contract";
 
 const RECENT = 6;
 
