@@ -89,7 +89,6 @@ export function PrHoverCard({ prs, children }: { prs: readonly PullRequest[]; ch
                     <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                       <PrStateIcon pr={pr} />
                       <span style={{ color: `var(${state.color})` }}>{state.label}</span>
-                      <span aria-hidden>·</span>
                       <span className="min-w-0 truncate">{repoOf(pr.url)}</span>
                       <span className="shrink-0 tabular-nums">#{pr.number}</span>
                       {pr.additions !== undefined && pr.deletions !== undefined ? (

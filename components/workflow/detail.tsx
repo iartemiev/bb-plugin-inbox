@@ -21,7 +21,7 @@ import { useThreadsTab } from "@/lib/panel";
 import type { Route } from "@/lib/contract";
 import type { PullRequest } from "@/lib/pull-requests";
 import { relativeTime, useNow } from "@/lib/use-workflow";
-import { actionTarget, describeReason, prState, PrStateIcon } from "./inbox";
+import { actionTarget, prState, PrStateIcon, useArchiveAction } from "./inbox";
 
 const STATUS: Record<Group, { label: string; dot: string }> = {
   dispatching: {
@@ -75,7 +75,7 @@ function PullRequestList({ prs }: { prs: readonly PullRequest[] }) {
     >
       <h3 className="flex items-center gap-1.5 px-3 pb-0.5 pt-1.5 text-xs text-muted-foreground">
         Pull requests
-        <span className="tabular-nums">· {prs.length}</span>
+        <span className="tabular-nums">{prs.length}</span>
       </h3>
       <ul className="flex flex-col px-1">
         {shown.map((pr) => {
@@ -153,6 +153,7 @@ export function Detail({
   const { providers } = useProviders();
   const now = useNow();
   const thread = threadById.get(threadId);
+  const archive = useArchiveAction(thread);
   const dispatcherIds = useMemo(() => new Set(routes.map((r) => r.dispatcherThreadId)), [routes]);
   const isRoot = item?.thread.id === threadId;
   const isDispatcher = dispatcherIds.has(threadId);
@@ -170,7 +171,6 @@ export function Detail({
   }, [sdk, threadId, shouldMarkRead]);
 
   const status = isRoot && item ? STATUS[item.group] : null;
-  const reason = isRoot && item && item.group !== "done" ? describeReason(item.reason) : null;
   // The root speaks for its whole tree; a sub-thread for itself.
   const prs = isRoot && item ? item.prs : pullRequestsOf(threadId);
   const provider = thread ? providers.find((p) => p.id === thread.providerId) : undefined;
@@ -197,26 +197,10 @@ export function Detail({
             <h2 className="line-clamp-2 break-words text-lg [&_*]:whitespace-normal font-semibold leading-7 tracking-tight">
               <ThreadTitle threadId={threadId} />
             </h2>
-            {status || reason ? (
-              <p className="mt-1 flex min-w-0 items-center gap-2 text-[13px]">
-                {status ? (
-                  <span className="inline-flex shrink-0 items-center gap-1.5 font-medium text-foreground">
-                    <span className={cn("size-1.5 rounded-full", status.dot)} />
-                    {status.label}
-                  </span>
-                ) : null}
-                {reason ? (
-                  <span className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground">
-                    {status ? <span aria-hidden>·</span> : null}
-                    <Icon
-                      name={reason.icon}
-                      fallback="Circle"
-                      className="size-3.5 shrink-0"
-                      style={{ color: `var(${reason.color})` }}
-                    />
-                    <span className="truncate">{reason.text}</span>
-                  </span>
-                ) : null}
+            {status ? (
+              <p className="mt-1 inline-flex items-center gap-1.5 text-[13px] font-medium text-foreground">
+                <span className={cn("size-1.5 rounded-full", status.dot)} />
+                {status.label}
               </p>
             ) : null}
           </div>
@@ -232,9 +216,17 @@ export function Detail({
                 Mark done
               </Button>
             ) : isRoot && item?.group === "done" ? (
-              <Button variant="outline" size="sm" onClick={() => onSetDone(item, false)}>
-                Reopen
-              </Button>
+              <>
+                {archive ? (
+                  <Button size="sm" onClick={() => void archive.run()} className="gap-1.5">
+                    <Icon name="Archive" />
+                    Archive
+                  </Button>
+                ) : null}
+                <Button variant="ghost" size="sm" onClick={() => onSetDone(item, false)}>
+                  Reopen
+                </Button>
+              </>
             ) : null}
             <Button variant="ghost" size="sm" onClick={() => navigate.toThread(threadId)}>
               Open thread
@@ -281,7 +273,8 @@ export function Detail({
               {isDispatcher ? (
                 <Field label="Role">
                   <Icon name="workflow/send" className="size-3.5 shrink-0 text-muted-foreground" />
-                  <span className="truncate">{dispatcherLabel ? `Dispatcher · ${dispatcherLabel}` : "Dispatcher"}</span>
+                  <span className="truncate">Dispatcher
+                  {dispatcherLabel ? <span className="truncate text-muted-foreground">{dispatcherLabel}</span> : null}</span>
                 </Field>
               ) : null}
               {!isDispatcher && project ? (

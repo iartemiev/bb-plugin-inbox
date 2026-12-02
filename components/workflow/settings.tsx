@@ -103,8 +103,7 @@ function InstructionsEditor({
         </button>
         <span className="ml-auto flex items-center gap-1.5 pr-1 text-xs text-muted-foreground">
           {isDefault ? "Default" : "Customized"}
-          <span aria-hidden>·</span>
-          <span className="tabular-nums">{words} words</span>
+          <span className="ml-2 tabular-nums">{words} words</span>
         </span>
       </div>
 
@@ -145,7 +144,7 @@ function InstructionsEditor({
               Saved
             </span>
           ) : dirty ? (
-            "Unsaved changes · ⌘S"
+            "Unsaved changes (⌘S)"
           ) : null}
         </span>
         <Button variant="ghost" size="sm" disabled={!dirty || status === "saving"} onClick={() => setDraft(effective)}>

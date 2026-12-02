@@ -95,7 +95,7 @@ export function ThreadPanel({
     <div className={cn("flex h-full min-h-0 flex-col", className)}>
       <p className="px-4 pb-2 pt-3 text-xs text-muted-foreground">
         {rows.length} thread{rows.length === 1 ? "" : "s"}
-        {running ? ` · ${running} running` : ""}
+        {running ? <span className="ml-2">{running} running</span> : null}
       </p>
       <ul role="tree" aria-label="Thread family" className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
         {rows.map((row) => {
@@ -186,8 +186,7 @@ export function ThreadPanel({
                       </>
                     ) : null}
                     {thread?.isArchived ? (
-                      <span className="inline-flex items-center gap-1">
-                        <span aria-hidden>·</span>
+                      <span className="ml-1 inline-flex items-center gap-1">
                         <Icon name="Archive" className="size-3" />
                         archived
                       </span>

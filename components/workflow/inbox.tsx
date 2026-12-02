@@ -10,6 +10,7 @@ import {
   experimental_ThreadActionsContextMenu as ThreadActionsContextMenu,
   experimental_ThreadStatusGlyph as ThreadStatusGlyph,
   experimental_useProviders as useProviders,
+  experimental_useThreadActions as useThreadActions,
   ThreadTitle,
   type PluginSidebarThread,
   type PluginThreadActionTarget,
@@ -35,6 +36,17 @@ export function actionTarget(thread: PluginSidebarThread): PluginThreadActionTar
     environment: thread.environment?.id ? { id: thread.environment.id, path: thread.environment.path } : null,
   };
 }
+
+/**
+ * bb's own Archive action for a thread (same confirmation and cleanup as its
+ * thread menu), or null when the thread can't be archived (already archived).
+ */
+export function useArchiveAction(thread: PluginSidebarThread | undefined) {
+  const actions = useThreadActions(thread ? actionTarget(thread) : PLACEHOLDER);
+  if (!thread || thread.isArchived) return null;
+  return actions.find((entry) => entry.pluginId === "bb--core" && /\/archive$/.test(entry.key))?.action ?? null;
+}
+const PLACEHOLDER = { id: "", projectId: "" } as unknown as PluginThreadActionTarget;
 
 /** A tint for tiles and badges, from bb's own palette. */
 const tint = (color: string) => `color-mix(in oklab, var(${color}) 16%, transparent)`;
@@ -62,15 +74,15 @@ export function describeReason(reason: Reason): { icon: string; color: string; t
       };
     case "finished":
       return reason.unread
-        ? { icon: "CircleCheck", color: "--timeline-accent", text: "Finished · new reply" }
-        : { icon: "CircleCheck", color: "--muted-foreground", text: "Finished · ready to close out" };
+        ? { icon: "CircleCheck", color: "--timeline-accent", text: "Finished with a new reply" }
+        : { icon: "CircleCheck", color: "--muted-foreground", text: "Finished" };
     case "dispatching":
       return { icon: "workflow/send", color: "--muted-foreground", text: "Finding the right project and model" };
     case "working":
       return {
         icon: "Clock",
         color: "--timeline-accent",
-        text: reason.subThreads > 0 ? `Working · ${reason.running} of ${reason.subThreads + 1} threads` : "Working",
+        text: reason.subThreads > 0 ? `Working on ${reason.running} of ${reason.subThreads + 1} threads` : "Working",
       };
     case "done":
     case "archived":
@@ -137,7 +149,7 @@ function Tile({ item }: { item: InboxItem }) {
   const reason = describeReason(item.reason);
   if (item.reason.kind === "working" || item.reason.kind === "dispatching") {
     return (
-      <span className="flex size-8 items-center justify-center rounded-lg bg-[var(--surface-recessed)]">
+      <span title={reason?.text} className="flex size-8 items-center justify-center rounded-lg bg-[var(--surface-recessed)]">
         <ThreadStatusGlyph indicator="runtime" />
       </span>
     );
@@ -146,6 +158,7 @@ function Tile({ item }: { item: InboxItem }) {
   const color = reason?.color ?? "--muted-foreground";
   return (
     <span
+      title={reason?.text}
       className="flex size-8 items-center justify-center rounded-lg"
       style={{ background: settled(item) ? "var(--surface-recessed)" : tint(color) }}
     >
@@ -178,7 +191,7 @@ const InboxRow = memo(function InboxRow({
 }) {
   const done = settled(item);
   const fresh = item.group === "needs-you" && (item.thread.isUnread || item.thread.hasPendingInteraction);
-  const reason = describeReason(item.reason);
+  const archive = useArchiveAction(item.thread);
   const doneAction = item.group === "done"
     ? { label: "Reopen", icon: "Inbox", run: () => onSetDone(item, false) }
     : item.group === "needs-you"
@@ -186,7 +199,7 @@ const InboxRow = memo(function InboxRow({
       : null;
 
   return (
-    <li role="presentation">
+    <li role="presentation" className="group/row relative">
       <ThreadActionsContextMenu
         thread={actionTarget(item.thread)}
         inline={doneAction ? [{ key: "workflow-done", group: "1_state", action: doneAction }] : []}
@@ -216,7 +229,14 @@ const InboxRow = memo(function InboxRow({
                 <ThreadTitle threadId={item.thread.id} />
               </span>
               {fresh ? <span aria-label="New" className="size-1.5 shrink-0 self-center rounded-full bg-[var(--timeline-accent)]" /> : null}
-              <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{relativeTime(item.sortAt, now)}</span>
+              <span
+                className={cn(
+                  "shrink-0 text-[11px] tabular-nums text-muted-foreground",
+                  archive && "group-focus-within/row:invisible group-hover/row:invisible",
+                )}
+              >
+                {relativeTime(item.sortAt, now)}
+              </span>
             </span>
             <span className="mt-1 flex min-w-0 items-center gap-1.5 text-xs leading-5 text-muted-foreground">
               {item.dispatchedBy ? (
@@ -230,9 +250,6 @@ const InboxRow = memo(function InboxRow({
                 </span>
               ) : null}
               {project ? <span className="shrink-0">{project}</span> : null}
-              {reason && !done ? (
-                <span className="min-w-0 truncate before:mr-1.5 before:content-['·']">{reason.text}</span>
-              ) : null}
               {item.prs.length ? (
                 <PrHoverCard prs={item.prs}>
                   <PrSummary prs={item.prs} />
@@ -242,6 +259,18 @@ const InboxRow = memo(function InboxRow({
           </span>
         </button>
       </ThreadActionsContextMenu>
+      {/* Over the row's time, on hover: a sibling of the row's button, since buttons can't nest. */}
+      {archive ? (
+        <button
+          type="button"
+          onClick={() => void archive.run()}
+          aria-label="Archive"
+          title="Archive"
+          className="absolute right-1.5 top-1.5 flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground opacity-0 transition-[opacity,color,background-color] duration-150 hover:bg-state-hover hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring group-hover/row:opacity-100"
+        >
+          <Icon name="Archive" className="size-3.5" />
+        </button>
+      ) : null}
     </li>
   );
 });

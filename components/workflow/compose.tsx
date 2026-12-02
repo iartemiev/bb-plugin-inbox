@@ -179,13 +179,11 @@ function JustSent({
                     </span>
                     <span className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                       <span className="shrink-0">{provider?.displayName ?? thread.providerId}</span>
-                      <span aria-hidden>·</span>
-                      <Icon name="Folder" className="size-3.5 shrink-0" />
+                      <Icon name="Folder" className="ml-1.5 size-3.5 shrink-0" />
                       <span className="shrink-0">{projectName.get(thread.projectId) ?? "Project"}</span>
                       {branch ? (
                         <>
-                          <span aria-hidden>·</span>
-                          <Icon name="GitBranch" className="size-3.5 shrink-0" />
+                          <Icon name="GitBranch" className="ml-1.5 size-3.5 shrink-0" />
                           <span className="min-w-0 truncate" title={branch}>
                             {branch}
                           </span>
@@ -218,13 +216,13 @@ function JustSent({
 
       {state === "started" && dispatcherId ? (
         <footer className="border-t border-[var(--border-seam)] px-4 py-2 text-xs text-muted-foreground">
-          Routed by the dispatcher ·{" "}
+          Routed by the dispatcher.{" "}
           <button
             type="button"
             onClick={() => navigate.toThread(dispatcherId)}
             className="cursor-pointer underline decoration-dotted underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
-            see how it decided
+            See how it decided
           </button>
         </footer>
       ) : null}
@@ -327,10 +325,11 @@ export function ComposeView({
             <div className="flex items-center gap-3 px-3 pb-3 pt-2">
               <span className="flex items-center gap-1.5 pl-1 text-xs text-muted-foreground">
                 <Icon name="workflow/send" className="size-3.5" />
-                {dispatcherLabel ? `Dispatcher · ${dispatcherLabel}` : "Dispatcher"}
+                Dispatcher
+                {dispatcherLabel ? <span className="opacity-80">{dispatcherLabel}</span> : null}
               </span>
               <span className="ml-auto hidden text-xs text-muted-foreground sm:inline">
-                <kbd className="font-sans">↵</kbd> to send · <kbd className="font-sans">⇧↵</kbd> new line
+                <kbd className="font-sans">↵</kbd> to send<span className="ml-3" /><kbd className="font-sans">⇧↵</kbd> new line
               </span>
               <Button type="submit" size="sm" disabled={!canSend} className="gap-1.5 rounded-lg">
                 {sending ? "Sending…" : "Dispatch"}
