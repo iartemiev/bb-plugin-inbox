@@ -14,13 +14,16 @@
 // - "Done": you marked it done (and nothing new has happened since), or its
 //   PR merged or closed.
 //
+// - "Archived": archived roots (dispatchers end up here once they hand off).
+//   Loaded a page at a time; the section starts collapsed.
+//
 // Acting means replying (it goes back to In progress), marking it done, or
 // archiving it.
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import type { Route } from "../server";
 import type { PullRequest } from "./pull-requests";
 
-export type Group = "dispatching" | "needs-you" | "in-progress" | "done";
+export type Group = "dispatching" | "needs-you" | "in-progress" | "done" | "archived";
 
 export type Reason =
   | { kind: "question" }
@@ -29,7 +32,8 @@ export type Reason =
   | { kind: "dispatching" }
   | { kind: "dispatcher-replied" }
   | { kind: "working"; subThreads: number; running: number }
-  | { kind: "done"; pr: PullRequest | null };
+  | { kind: "done"; pr: PullRequest | null }
+  | { kind: "archived" };
 
 export interface InboxItem {
   thread: PluginSidebarThread;
@@ -88,15 +92,29 @@ export function buildInbox(
   const items: InboxItem[] = [];
 
   for (const thread of threads) {
-    if (thread.parentThreadId || thread.isArchived) continue;
+    if (thread.parentThreadId) continue;
     const dispatch = routeByDispatcher.get(thread.id);
     // Hidden threads stay out unless they are our dispatchers.
     if (thread.isHidden && !dispatch) continue;
-    // Once a dispatcher has started work, its workers stand in for it.
-    if (dispatch && dispatch.workerThreadIds.length > 0 && !thread.hasPendingInteraction) continue;
 
     const descendants = descendantsOf(thread.id);
     const tree = [thread, ...descendants];
+    if (thread.isArchived) {
+      items.push({
+        thread,
+        descendants,
+        group: "archived",
+        reason: { kind: "archived" },
+        isDispatcher: !!dispatch,
+        dispatchedBy: dispatcherOf.get(thread.id) ?? null,
+        pr: treePullRequest(tree, prs),
+        sortAt: thread.archivedAt ?? thread.updatedAt,
+      });
+      continue;
+    }
+    // Once a dispatcher has started work, its workers stand in for it (it's archived moments later).
+    if (dispatch && dispatch.workerThreadIds.length > 0 && !thread.hasPendingInteraction) continue;
+
     const pr = treePullRequest(tree, prs);
     const running = tree.filter(isBusy).length;
     const base = {
@@ -152,4 +170,29 @@ export function buildInbox(
 /** Root-only status for the row glyph. Children's questions belong to their parent, so strip them. */
 export function quietDescendants(descendants: readonly PluginSidebarThread[]) {
   return descendants.map((t) => ({ ...t, hasPendingInteraction: false, isUnread: false }));
+}
+
+/**
+ * How threads lead to one another, for the thread panel: bb's parent and
+ * child links, plus a dispatcher "leading to" the threads it started.
+ */
+export interface Lineage {
+  parentOf(threadId: string): string | null;
+  childrenOf(threadId: string): readonly string[];
+}
+
+export function buildLineage(threads: readonly PluginSidebarThread[], routes: readonly Route[]): Lineage {
+  const parent = new Map<string, string>();
+  const children = new Map<string, string[]>();
+  const link = (from: string, to: string) => {
+    parent.set(to, from);
+    children.set(from, [...(children.get(from) ?? []), to]);
+  };
+  const byCreation = [...threads].sort((a, b) => a.createdAt - b.createdAt);
+  for (const t of byCreation) if (t.parentThreadId) link(t.parentThreadId, t.id);
+  for (const r of routes) for (const w of r.workerThreadIds) if (!parent.has(w)) link(r.dispatcherThreadId, w);
+  return {
+    parentOf: (id) => parent.get(id) ?? null,
+    childrenOf: (id) => children.get(id) ?? [],
+  };
 }

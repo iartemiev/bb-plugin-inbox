@@ -76,11 +76,18 @@ function ResizeHandle({ width, onWidth }: { width: number; onWidth: (width: numb
 function WorkflowPage({ subPath }: PluginNavPanelProps) {
   const navigate = useBbNavigate();
   const now = useNow();
-  const { items, routes, threadById, setDone, dispatch, dispatcherLabel, projectName, loading } = useInbox();
+  const { items, routes, threadById, lineage, archivedMore, setDone, dispatch, dispatcherLabel, projectName, loading } =
+    useInbox();
 
   const [inboxWidth, setInboxWidth] = usePersistentState("inbox-width", INBOX_WIDTH.default);
   const [inboxOpen, setInboxOpen] = usePersistentState("inbox-open", true);
-  const [collapsedGroups, setCollapsedGroups] = usePersistentState<Group[]>("collapsed-groups", []);
+  const [storedCollapsed, setCollapsedGroups] = usePersistentState<Group[]>("collapsed-groups", []);
+  // Archived starts collapsed, so it has its own flag (opening it is the exception).
+  const [archivedOpen, setArchivedOpen] = usePersistentState("archived-open", false);
+  const collapsedGroups = useMemo(
+    () => (archivedOpen ? storedCollapsed : [...storedCollapsed, "archived" as const]),
+    [storedCollapsed, archivedOpen],
+  );
   const [projectFilter, setProjectFilter] = usePersistentState<string | null>("project-filter", null);
   const [query, setQuery] = useState("");
   const [composeFocus, setComposeFocus] = useState(0);
@@ -159,8 +166,10 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
 
   const toggleGroup = useCallback(
     (group: Group) =>
-      setCollapsedGroups((prev) => (prev.includes(group) ? prev.filter((g) => g !== group) : [...prev, group])),
-    [setCollapsedGroups],
+      group === "archived"
+        ? setArchivedOpen((open) => !open)
+        : setCollapsedGroups((prev) => (prev.includes(group) ? prev.filter((g) => g !== group) : [...prev, group])),
+    [setCollapsedGroups, setArchivedOpen],
   );
 
   // Step through the inbox in on-screen order. From the keyboard inside the
@@ -237,6 +246,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
               composing={!selected}
               onCollapse={() => setInboxOpen(false)}
               loading={loading}
+              archivedMore={archivedMore}
             />
           </aside>
           <ResizeHandle width={inboxWidth} onWidth={setInboxWidth} />

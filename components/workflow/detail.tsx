@@ -22,6 +22,7 @@ const STATUS: Record<Group, { label: string; dot: string }> = {
   "needs-you": { label: "Needs you", dot: "bg-[var(--attention)]" },
   "in-progress": { label: "In progress", dot: "bg-[var(--timeline-accent)] animate-pulse" },
   done: { label: "Done", dot: "bg-[var(--success)]" },
+  archived: { label: "Archived", dot: "bg-muted-foreground" },
 };
 
 function Chip({ icon, children, title }: { icon?: string; children: ReactNode; title?: string }) {

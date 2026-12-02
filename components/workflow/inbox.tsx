@@ -25,6 +25,7 @@ export const GROUPS: ReadonlyArray<{ id: Group; title: string; empty: string }> 
   { id: "needs-you", title: "Needs you", empty: "You're all caught up." },
   { id: "in-progress", title: "In progress", empty: "Nothing running." },
   { id: "done", title: "Done", empty: "Nothing closed out yet." },
+  { id: "archived", title: "Archived", empty: "Nothing archived." },
 ];
 
 export function actionTarget(thread: PluginSidebarThread): PluginThreadActionTarget {
@@ -66,6 +67,7 @@ export function describeReason(reason: Reason): { icon: string; color: string; t
         text: reason.subThreads > 0 ? `Working · ${reason.running} of ${reason.subThreads + 1} threads` : "Working",
       };
     case "done":
+    case "archived":
       return null;
   }
 }
@@ -87,6 +89,9 @@ export function PrBadge({ pr, className }: { pr: PullRequest; className?: string
 }
 
 /** The row's leading tile: what kind of attention, at a glance. Running work uses bb's own spinner. */
+/** Done and archived items are quiet: grey tiles, muted titles, no reason line. */
+const settled = (item: InboxItem) => item.group === "done" || item.group === "archived";
+
 function Tile({ item }: { item: InboxItem }) {
   const reason = describeReason(item.reason);
   if (item.reason.kind === "working" || item.reason.kind === "dispatching") {
@@ -96,18 +101,18 @@ function Tile({ item }: { item: InboxItem }) {
       </span>
     );
   }
-  const icon = reason?.icon ?? "Check";
+  const icon = reason?.icon ?? (item.group === "archived" ? "Archive" : "Check");
   const color = reason?.color ?? "--muted-foreground";
   return (
     <span
       className="flex size-8 items-center justify-center rounded-lg"
-      style={{ background: item.group === "done" ? "var(--surface-recessed)" : tint(color) }}
+      style={{ background: settled(item) ? "var(--surface-recessed)" : tint(color) }}
     >
       <Icon
         name={icon}
         fallback="Circle"
         className="size-4"
-        style={{ color: item.group === "done" ? "var(--muted-foreground)" : `var(${color})` }}
+        style={{ color: settled(item) ? "var(--muted-foreground)" : `var(${color})` }}
       />
     </span>
   );
@@ -130,11 +135,11 @@ const InboxRow = memo(function InboxRow({
   onSelect: (threadId: string) => void;
   onSetDone: (item: InboxItem, done: boolean) => void;
 }) {
-  const done = item.group === "done";
+  const done = settled(item);
   const fresh = item.group === "needs-you" && (item.thread.isUnread || item.thread.hasPendingInteraction);
   const reason = describeReason(item.reason);
   const pr = item.pr;
-  const doneAction = done
+  const doneAction = item.group === "done"
     ? { label: "Reopen", icon: "Inbox", run: () => onSetDone(item, false) }
     : item.group === "needs-you"
       ? { label: "Mark done", icon: "Check", run: () => onSetDone(item, true) }
@@ -200,12 +205,15 @@ const InboxRow = memo(function InboxRow({
 function Section({
   title,
   count,
+  more = false,
   collapsed,
   onToggle,
   children,
 }: {
   title: string;
   count: number;
+  /** The count is partial (more can load). */
+  more?: boolean;
   collapsed: boolean;
   onToggle: () => void;
   children: ReactNode;
@@ -221,7 +229,12 @@ function Section({
         >
           <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} className="size-3.5" />
           <span>{title}</span>
-          {count > 0 ? <span className="tabular-nums text-muted-foreground/70">{count}</span> : null}
+          {count > 0 ? (
+            <span className="tabular-nums text-muted-foreground/70">
+              {count}
+              {more ? "+" : ""}
+            </span>
+          ) : null}
         </button>
       </h2>
       {collapsed ? null : children}
@@ -339,19 +352,21 @@ export const InboxPane = forwardRef<
     composing: boolean;
     onCollapse: () => void;
     loading: boolean;
+    /** More archived threads to load, or null when all are here. */
+    archivedMore: { loading: boolean; load: () => void } | null;
   }
 >(function InboxPane(props, ref) {
   const { items, query, selectedId, projectName, now } = props;
   const { providers } = useProviders();
   const providerById = useMemo(() => new Map(providers.map((p) => [p.id, p])), [providers]);
   const byGroup = useMemo(() => {
-    const by: Record<Group, InboxItem[]> = { dispatching: [], "needs-you": [], "in-progress": [], done: [] };
+    const by: Record<Group, InboxItem[]> = { dispatching: [], "needs-you": [], "in-progress": [], done: [], archived: [] };
     for (const item of items) by[item.group].push(item);
     return by;
   }, [items]);
   const projects = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const item of props.allItems) counts.set(item.thread.projectId, (counts.get(item.thread.projectId) ?? 0) + 1);
+    for (const item of props.allItems) if (item.group !== "archived") counts.set(item.thread.projectId, (counts.get(item.thread.projectId) ?? 0) + 1);
     return [...counts]
       .map(([id, count]) => ({ id, name: projectName.get(id) ?? "Project", count }))
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
@@ -432,6 +447,7 @@ export const InboxPane = forwardRef<
                 key={group.id}
                 title={group.title}
                 count={list.length}
+                more={group.id === "archived" && !!props.archivedMore}
                 collapsed={collapsed}
                 onToggle={() => props.onToggleGroup(group.id)}
               >
@@ -455,6 +471,16 @@ export const InboxPane = forwardRef<
                     ))}
                   </ul>
                 )}
+                {group.id === "archived" && props.archivedMore ? (
+                  <button
+                    type="button"
+                    disabled={props.archivedMore.loading}
+                    onClick={props.archivedMore.load}
+                    className="mx-4 mt-1 cursor-pointer rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors duration-150 hover:bg-state-hover hover:text-foreground disabled:cursor-default focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  >
+                    {props.archivedMore.loading ? "Loading…" : "Load more"}
+                  </button>
+                ) : null}
               </Section>
             );
           })

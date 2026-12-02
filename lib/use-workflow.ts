@@ -7,7 +7,7 @@ import {
   useRpc,
 } from "@get-bb/plugin-sdk/app";
 import { ROUTES_CHANGED, type DoneMap, type Route, type rpcContract } from "../server";
-import { buildInbox, type InboxItem } from "./inbox";
+import { buildInbox, buildLineage, type InboxItem } from "./inbox";
 import { usePullRequests } from "./pull-requests";
 
 /** The plugin's own state: dispatcher hand-offs and what you've marked done. */
@@ -41,8 +41,11 @@ function useWorkflowState() {
   return { ...state, setDone, dispatch };
 }
 
+const LIFECYCLES = { experimental_lifecycles: ["active", "archived"] } as const;
+
 export function useInbox() {
-  const { threads, projects, status } = useSidebarThreads();
+  // Archived threads too: they fill the Archived section, a page at a time.
+  const { threads, projects, status, experimental_archived: archived } = useSidebarThreads(LIFECYCLES);
   const { routes, done, dispatcher, setDone, dispatch } = useWorkflowState();
   // The model id's last segment reads well enough ("deepseek-v4p1-flash", "claude-haiku-5-5").
   const dispatcherLabel = dispatcher ? (dispatcher.model.split("/").pop() ?? dispatcher.model) : null;
@@ -58,7 +61,22 @@ export function useInbox() {
     [projects],
   );
   const threadById = useMemo(() => new Map(threads.map((t) => [t.id, t])), [threads]);
-  return { items, routes, threadById, setDone, dispatch, dispatcherLabel, projectName, loading: status === "loading" };
+  const lineage = useMemo(() => buildLineage(threads, routes), [threads, routes]);
+  const archivedMore = archived?.hasNextPage
+    ? { loading: archived.isFetchingNextPage, load: () => void archived.fetchNextPage() }
+    : null;
+  return {
+    items,
+    routes,
+    threadById,
+    lineage,
+    archivedMore,
+    setDone,
+    dispatch,
+    dispatcherLabel,
+    projectName,
+    loading: status === "loading",
+  };
 }
 
 /** Text an item can be found by: title, project, branch and PR number. */
