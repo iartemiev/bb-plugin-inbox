@@ -1,0 +1,414 @@
+// The inbox column: search, a project filter, three sections and one row per
+// root thread. Each row leads with a tile saying what kind of attention it
+// wants (a question, a PR, a finished reply), then the title, the agent and
+// project, and a PR badge when there is one. Right-clicking a row opens bb's
+// own thread menu (pin, rename, archive…) with "Mark done" / "Reopen" added.
+import { forwardRef, memo, useMemo } from "react";
+import type { ReactNode } from "react";
+import {
+  experimental_ProviderIcon as ProviderIcon,
+  experimental_ThreadActionsContextMenu as ThreadActionsContextMenu,
+  experimental_ThreadStatusGlyph as ThreadStatusGlyph,
+  experimental_useProviders as useProviders,
+  ThreadTitle,
+  type PluginSidebarThread,
+  type PluginThreadActionTarget,
+} from "@get-bb/plugin-sdk/app";
+import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
+import { cn } from "@/lib/utils";
+import type { Group, InboxItem, Reason } from "@/lib/inbox";
+import type { PullRequest } from "@/lib/pull-requests";
+import { relativeTime } from "@/lib/use-workflow";
+
+export const GROUPS: ReadonlyArray<{ id: Group; title: string; empty: string }> = [
+  { id: "needs-you", title: "Needs you", empty: "You're all caught up." },
+  { id: "in-progress", title: "In progress", empty: "Nothing running." },
+  { id: "done", title: "Done", empty: "Nothing closed out yet." },
+];
+
+export function actionTarget(thread: PluginSidebarThread): PluginThreadActionTarget {
+  return {
+    ...thread,
+    environment: thread.environment?.id ? { id: thread.environment.id, path: thread.environment.path } : null,
+  };
+}
+
+/** A tint for tiles and badges, from bb's own palette. */
+const tint = (color: string) => `color-mix(in oklab, var(${color}) 16%, transparent)`;
+
+export const PR_STATE: Record<string, { label: string; color: string }> = {
+  open: { label: "Open", color: "--success" },
+  draft: { label: "Draft", color: "--muted-foreground" },
+  merged: { label: "Merged", color: "--pr-merged" },
+  closed: { label: "Closed", color: "--destructive-text" },
+};
+
+/** Why an item is here, as a tile (icon + color) and one short line. */
+export function describeReason(reason: Reason): { icon: string; color: string; text: string } | null {
+  switch (reason.kind) {
+    case "question":
+      return { icon: "MessageSquare", color: "--attention", text: "Waiting for your answer" };
+    case "dispatcher-replied":
+      return { icon: "MessageSquare", color: "--attention", text: "The dispatcher has a question" };
+    case "pr-ready":
+      return { icon: "GitPullRequest", color: "--success", text: "Ready for review" };
+    case "finished":
+      return reason.unread
+        ? { icon: "CircleCheck", color: "--timeline-accent", text: "Finished · new reply" }
+        : { icon: "CircleCheck", color: "--muted-foreground", text: "Finished · ready to close out" };
+    case "dispatching":
+      return { icon: "workflow/send", color: "--muted-foreground", text: "Finding the right project and model" };
+    case "working":
+      return {
+        icon: "Clock",
+        color: "--timeline-accent",
+        text: reason.subThreads > 0 ? `Working · ${reason.running} of ${reason.subThreads + 1} threads` : "Working",
+      };
+    case "done":
+      return null;
+  }
+}
+
+
+/** "#7543" with the PR's state color; the state word for anything but open. */
+export function PrBadge({ pr, className }: { pr: PullRequest; className?: string }) {
+  const state = PR_STATE[pr.state] ?? PR_STATE.open!;
+  return (
+    <span
+      className={cn("inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium tabular-nums", className)}
+      style={{ background: tint(state.color), color: `var(${state.color})` }}
+      title={`PR #${pr.number}: ${pr.title} (${state.label.toLowerCase()})`}
+    >
+      <Icon name="GitPullRequest" className="size-3" />#{pr.number}
+      {pr.state !== "open" ? <span className="font-normal opacity-90">{state.label}</span> : null}
+    </span>
+  );
+}
+
+/** The row's leading tile: what kind of attention, at a glance. Running work uses bb's own spinner. */
+function Tile({ item }: { item: InboxItem }) {
+  const reason = describeReason(item.reason);
+  if (item.reason.kind === "working" || item.reason.kind === "dispatching") {
+    return (
+      <span className="flex size-8 items-center justify-center rounded-lg bg-[var(--surface-recessed)]">
+        <ThreadStatusGlyph indicator="runtime" />
+      </span>
+    );
+  }
+  const icon = reason?.icon ?? "Check";
+  const color = reason?.color ?? "--muted-foreground";
+  return (
+    <span
+      className="flex size-8 items-center justify-center rounded-lg"
+      style={{ background: item.group === "done" ? "var(--surface-recessed)" : tint(color) }}
+    >
+      <Icon
+        name={icon}
+        fallback="Circle"
+        className="size-4"
+        style={{ color: item.group === "done" ? "var(--muted-foreground)" : `var(${color})` }}
+      />
+    </span>
+  );
+}
+
+const InboxRow = memo(function InboxRow({
+  item,
+  selected,
+  now,
+  project,
+  provider,
+  onSelect,
+  onSetDone,
+}: {
+  item: InboxItem;
+  selected: boolean;
+  now: number;
+  project: string | undefined;
+  provider: { id: string; logoUrl?: string | null; displayName?: string } | undefined;
+  onSelect: (threadId: string) => void;
+  onSetDone: (item: InboxItem, done: boolean) => void;
+}) {
+  const done = item.group === "done";
+  const fresh = item.group === "needs-you" && (item.thread.isUnread || item.thread.hasPendingInteraction);
+  const reason = describeReason(item.reason);
+  const pr = item.pr;
+  const doneAction = done
+    ? { label: "Reopen", icon: "Inbox", run: () => onSetDone(item, false) }
+    : item.group === "needs-you"
+      ? { label: "Mark done", icon: "Check", run: () => onSetDone(item, true) }
+      : null;
+
+  return (
+    <li role="presentation">
+      <ThreadActionsContextMenu
+        thread={actionTarget(item.thread)}
+        inline={doneAction ? [{ key: "workflow-done", group: "1_state", action: doneAction }] : []}
+      >
+        <button
+          type="button"
+          role="option"
+          aria-selected={selected}
+          data-thread-id={item.thread.id}
+          tabIndex={selected ? 0 : -1}
+          onClick={() => onSelect(item.thread.id)}
+          className={cn(
+            "grid w-full cursor-pointer grid-cols-[2rem_minmax(0,1fr)] items-center gap-x-3 rounded-xl px-2.5 py-2.5 text-left",
+            "transition-colors duration-150 hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+            selected && "bg-state-active hover:bg-state-active",
+          )}
+        >
+          <Tile item={item} />
+          <span className="min-w-0">
+            <span className="flex items-baseline gap-2">
+              <span
+                className={cn(
+                  "min-w-0 flex-1 truncate text-[13.5px] leading-5",
+                  fresh ? "font-semibold text-foreground" : done ? "text-muted-foreground" : "text-foreground",
+                )}
+              >
+                <ThreadTitle threadId={item.thread.id} />
+              </span>
+              {fresh ? <span aria-label="New" className="size-1.5 shrink-0 self-center rounded-full bg-[var(--timeline-accent)]" /> : null}
+              <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{relativeTime(item.sortAt, now)}</span>
+            </span>
+            <span className="mt-1 flex min-w-0 items-center gap-1.5 text-xs leading-5 text-muted-foreground">
+              {item.dispatchedBy ? (
+                <span title="Dispatched from here" className="inline-flex shrink-0">
+                  <Icon name="workflow/send" className="size-3 opacity-70" />
+                </span>
+              ) : null}
+              {provider ? (
+                <span title={provider.displayName ?? provider.id} className="inline-flex shrink-0">
+                  <ProviderIcon providerKind="agent" provider={provider} aria-hidden className="size-3.5 opacity-80" />
+                </span>
+              ) : null}
+              {project ? <span className="shrink-0">{project}</span> : null}
+              {reason && !done ? (
+                <span className="min-w-0 truncate before:mr-1.5 before:content-['·']">{reason.text}</span>
+              ) : null}
+              {pr ? <PrBadge pr={pr} className="ml-auto" /> : null}
+            </span>
+          </span>
+        </button>
+      </ThreadActionsContextMenu>
+    </li>
+  );
+});
+
+function Section({
+  title,
+  count,
+  collapsed,
+  onToggle,
+  children,
+}: {
+  title: string;
+  count: number;
+  collapsed: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-label={title} className="pb-3">
+      <h2 className="sticky top-0 z-10 bg-[var(--surface-recessed-soft-solid)] px-2 pt-2">
+        <button
+          type="button"
+          aria-expanded={!collapsed}
+          onClick={onToggle}
+          className="flex w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        >
+          <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} className="size-3.5" />
+          <span>{title}</span>
+          {count > 0 ? <span className="tabular-nums text-muted-foreground/70">{count}</span> : null}
+        </button>
+      </h2>
+      {collapsed ? null : children}
+    </section>
+  );
+}
+
+/** Project chips under the search: "All" plus each project that has items. */
+function ProjectFilter({
+  projects,
+  value,
+  onChange,
+}: {
+  projects: ReadonlyArray<{ id: string; name: string; count: number }>;
+  value: string | null;
+  onChange: (projectId: string | null) => void;
+}) {
+  if (projects.length < 2) return null;
+  const chip = (active: boolean) =>
+    cn(
+      "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+      active
+        ? "border-transparent bg-foreground text-background"
+        : "border-[var(--border-seam)] text-muted-foreground hover:bg-state-hover hover:text-foreground",
+    );
+  return (
+    <div role="group" aria-label="Filter by project" className="flex gap-1.5 overflow-x-auto px-3 pb-2 [scrollbar-width:none]">
+      <button type="button" aria-pressed={value === null} onClick={() => onChange(null)} className={chip(value === null)}>
+        All
+      </button>
+      {projects.map((p) => (
+        <button
+          key={p.id}
+          type="button"
+          aria-pressed={value === p.id}
+          onClick={() => onChange(value === p.id ? null : p.id)}
+          className={chip(value === p.id)}
+        >
+          {p.name}
+          <span className="tabular-nums opacity-60">{p.count}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export const InboxPane = forwardRef<
+  HTMLDivElement,
+  {
+    items: readonly InboxItem[];
+    allItems: readonly InboxItem[];
+    query: string;
+    onQueryChange: (query: string) => void;
+    searchRef: React.RefObject<HTMLInputElement | null>;
+    projectFilter: string | null;
+    onProjectFilterChange: (projectId: string | null) => void;
+    selectedId: string | null;
+    projectName: ReadonlyMap<string, string>;
+    now: number;
+    collapsedGroups: readonly Group[];
+    onToggleGroup: (group: Group) => void;
+    onSelect: (threadId: string) => void;
+    onSetDone: (item: InboxItem, done: boolean) => void;
+    onCompose: () => void;
+    composing: boolean;
+    onCollapse: () => void;
+    loading: boolean;
+  }
+>(function InboxPane(props, ref) {
+  const { items, query, selectedId, projectName, now } = props;
+  const { providers } = useProviders();
+  const providerById = useMemo(() => new Map(providers.map((p) => [p.id, p])), [providers]);
+  const byGroup = useMemo(() => {
+    const by: Record<Group, InboxItem[]> = { "needs-you": [], "in-progress": [], done: [] };
+    for (const item of items) by[item.group].push(item);
+    return by;
+  }, [items]);
+  const projects = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of props.allItems) counts.set(item.thread.projectId, (counts.get(item.thread.projectId) ?? 0) + 1);
+    return [...counts]
+      .map(([id, count]) => ({ id, name: projectName.get(id) ?? "Project", count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [props.allItems, projectName]);
+  const needs = byGroup["needs-you"].length;
+  const filtering = query.trim().length > 0 || props.projectFilter !== null;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <header className="flex items-center gap-2 px-4 pb-2.5 pt-3.5">
+        <h1 className="text-[15px] font-semibold">Inbox</h1>
+        {needs > 0 ? (
+          <span
+            className="rounded-full px-2 py-0.5 text-xs font-medium tabular-nums"
+            style={{ background: tint("--attention"), color: "var(--attention)" }}
+          >
+            {needs} need{needs === 1 ? "s" : ""} you
+          </span>
+        ) : null}
+        <div className="ml-auto flex items-center gap-1">
+          <Button
+            variant={props.composing ? "secondary" : "ghost"}
+            size="sm"
+            onClick={props.onCompose}
+            className="gap-1.5"
+          >
+            <Icon name="Plus" />
+            New task
+          </Button>
+          <Button variant="ghost" size="sm" onClick={props.onCollapse} aria-label="Hide inbox" className="w-8 px-0">
+            <Icon name="PanelLeft" />
+          </Button>
+        </div>
+      </header>
+
+      <div className="px-3 pb-2">
+        <label className="flex h-8 items-center gap-2 rounded-lg border border-[var(--border-seam)] bg-background/70 px-2.5 text-sm transition-colors duration-150 focus-within:border-[var(--input)]">
+          <Icon name="Search" className="size-3.5 shrink-0 text-muted-foreground" />
+          <input
+            ref={props.searchRef}
+            value={query}
+            onChange={(event) => props.onQueryChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                props.onQueryChange("");
+                event.currentTarget.blur();
+              }
+            }}
+            placeholder="Search title, branch or PR"
+            aria-label="Search the inbox"
+            className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground"
+          />
+          {query ? (
+            <button
+              type="button"
+              onClick={() => props.onQueryChange("")}
+              aria-label="Clear search"
+              className="cursor-pointer rounded-sm text-muted-foreground hover:text-foreground"
+            >
+              <Icon name="X" className="size-3.5" />
+            </button>
+          ) : null}
+        </label>
+      </div>
+      <ProjectFilter projects={projects} value={props.projectFilter} onChange={props.onProjectFilterChange} />
+
+      <div ref={ref} className="min-h-0 flex-1 overflow-y-auto pb-6">
+        {filtering && items.length === 0 ? (
+          <p className="px-5 py-6 text-sm text-muted-foreground">Nothing matches.</p>
+        ) : (
+          GROUPS.map((group) => {
+            const list = byGroup[group.id];
+            if (filtering && list.length === 0) return null;
+            const collapsed = !query.trim() && props.collapsedGroups.includes(group.id);
+            return (
+              <Section
+                key={group.id}
+                title={group.title}
+                count={list.length}
+                collapsed={collapsed}
+                onToggle={() => props.onToggleGroup(group.id)}
+              >
+                {list.length === 0 ? (
+                  <p className="px-5 pb-2 pt-0.5 text-xs text-muted-foreground/80">
+                    {props.loading ? "Loading…" : group.empty}
+                  </p>
+                ) : (
+                  <ul role="listbox" aria-label={group.title} className="flex flex-col gap-0.5 px-2">
+                    {list.map((item) => (
+                      <InboxRow
+                        key={item.thread.id}
+                        item={item}
+                        selected={item.thread.id === selectedId}
+                        now={now}
+                        project={projectName.get(item.thread.projectId)}
+                        provider={providerById.get(item.thread.providerId) ?? { id: item.thread.providerId }}
+                        onSelect={props.onSelect}
+                        onSetDone={props.onSetDone}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </Section>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+});

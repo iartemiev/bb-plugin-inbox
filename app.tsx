@@ -1,0 +1,294 @@
+// The Workflow page: an inbox for delegated work.
+//
+// Left: the inbox (resizable, hideable), in three sections: Needs you, In
+// progress and Done. Right: either the compose view ("What needs doing?"),
+// which hands your words to a dispatcher agent, or the selected item: its
+// header and bb's own live chat, where you answer questions and approvals
+// natively. Everything comes from bb's thread state (lib/inbox.ts).
+//
+// Shortcuts are bb commands (lib/commands.ts): ⌘⌥N new task, ⌘⌥E mark done,
+// ⌘⌥J/K next or previous item, ⌘⌥B hide or show the inbox, ⌘⌥F search. They're in bb's command palette and
+// rebindable in its settings. In the list, J/K or ↑/↓ move; Esc closes a thread.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
+import { definePluginApp, useBbNavigate, type PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
+import { cn } from "@/lib/utils";
+import { registerWorkflowCommands, useWorkflowCommands } from "@/lib/commands";
+import { registerWorkflowIcons } from "@/lib/icons";
+import { DispatcherSettings } from "@/components/workflow/settings";
+import type { Group, InboxItem } from "@/lib/inbox";
+import { isTyping, searchText, useInbox, useNow, usePersistentState } from "@/lib/use-workflow";
+import { ComposeView } from "@/components/workflow/compose";
+import { Detail } from "@/components/workflow/detail";
+import { GROUPS, InboxPane } from "@/components/workflow/inbox";
+
+const PANEL_PATH = "workflow";
+/** The compose view's own sub-path, so the bare root can mean "restore". */
+const COMPOSE = "new";
+const INBOX_WIDTH = { min: 300, default: 400, max: 720 };
+
+/** A drag handle between the inbox and the detail pane. Double-click resets it. */
+function ResizeHandle({ width, onWidth }: { width: number; onWidth: (width: number) => void }) {
+  const [dragging, setDragging] = useState(false);
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = width;
+    setDragging(true);
+    const move = (e: PointerEvent) =>
+      onWidth(Math.min(INBOX_WIDTH.max, Math.max(INBOX_WIDTH.min, startWidth + e.clientX - startX)));
+    const up = () => {
+      setDragging(false);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize inbox"
+      aria-valuenow={width}
+      aria-valuemin={INBOX_WIDTH.min}
+      aria-valuemax={INBOX_WIDTH.max}
+      tabIndex={0}
+      onPointerDown={onPointerDown}
+      onDoubleClick={() => onWidth(INBOX_WIDTH.default)}
+      onKeyDown={(event) => {
+        if (event.key === "ArrowLeft") onWidth(Math.max(INBOX_WIDTH.min, width - 24));
+        if (event.key === "ArrowRight") onWidth(Math.min(INBOX_WIDTH.max, width + 24));
+      }}
+      className="group/handle relative z-20 -mx-1 w-2 shrink-0 cursor-col-resize focus-visible:outline-none"
+    >
+      <span
+        className={cn(
+          "absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-[var(--border-seam)] transition-[background-color,width] duration-150",
+          "group-hover/handle:w-0.5 group-hover/handle:bg-[var(--input)] group-focus-visible/handle:w-0.5 group-focus-visible/handle:bg-ring",
+          dragging && "w-0.5 bg-ring",
+        )}
+      />
+    </div>
+  );
+}
+
+function WorkflowPage({ subPath }: PluginNavPanelProps) {
+  const navigate = useBbNavigate();
+  const now = useNow();
+  const { items, routes, threadById, setDone, dispatch, dispatcherLabel, projectName, loading } = useInbox();
+
+  const [inboxWidth, setInboxWidth] = usePersistentState("inbox-width", INBOX_WIDTH.default);
+  const [inboxOpen, setInboxOpen] = usePersistentState("inbox-open", true);
+  const [collapsedGroups, setCollapsedGroups] = usePersistentState<Group[]>("collapsed-groups", []);
+  const [projectFilter, setProjectFilter] = usePersistentState<string | null>("project-filter", null);
+  const [query, setQuery] = useState("");
+  const [composeFocus, setComposeFocus] = useState(0);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  // A remembered filter for a project that no longer has items shouldn't hide everything.
+  const activeProject = projectFilter && items.some((i) => i.thread.projectId === projectFilter) ? projectFilter : null;
+  const visible = useMemo(() => {
+    const scoped = activeProject ? items.filter((i) => i.thread.projectId === activeProject) : items;
+    const q = query.trim().toLowerCase();
+    if (!q) return scoped;
+    const terms = q.split(/\s+/);
+    return scoped.filter((item) => {
+      const text = searchText(item, projectName);
+      return terms.every((t) => text.includes(t));
+    });
+  }, [items, query, projectName, activeProject]);
+
+  // Keyboard order follows what's on screen: section order, collapsed sections skipped.
+  const ordered = useMemo(() => {
+    const searching = query.trim().length > 0;
+    return GROUPS.flatMap((g) =>
+      !searching && collapsedGroups.includes(g.id) ? [] : visible.filter((i) => i.group === g.id),
+    );
+  }, [visible, collapsedGroups, query]);
+
+  // Selection lives in the URL (…/workflow/<threadId>); …/workflow/new is the compose view.
+  const urlId = subPath ? decodeURIComponent(subPath.split("/")[0] ?? "") : "";
+  const viewId = urlId === COMPOSE ? "" : urlId;
+  const selected = items.find((i) => i.thread.id === viewId) ?? null;
+  // Opening an item or the compose view adds a history entry, so bb's back and
+  // forward walk them like native threads. Automatic moves (following a
+  // dispatcher, restoring where you were) replace the current entry instead.
+  const select = useCallback(
+    (threadId: string, options?: { replace?: boolean }) =>
+      navigate.toPluginPanel(PANEL_PATH, { subPath: threadId, replace: options?.replace ?? false }),
+    [navigate],
+  );
+  const compose = useCallback(() => {
+    navigate.toPluginPanel(PANEL_PATH, { subPath: COMPOSE });
+    setComposeFocus((n) => n + 1);
+  }, [navigate]);
+
+  // bb opens the panel at its bare root when you come back from another rail
+  // item. Treat that as "where was I?" and restore the last view, replacing
+  // the entry. An explicit New task lives at …/workflow/new, so it sticks.
+  const [lastOpen, setLastOpen] = usePersistentState<string>("last-open", COMPOSE);
+  useEffect(() => {
+    if (urlId) setLastOpen(urlId);
+    else select(lastOpen, { replace: true });
+  }, [urlId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A dispatcher you were watching hands off and leaves the list: follow it to its first thread.
+  useEffect(() => {
+    if (!viewId || selected) return;
+    const handedTo = routes.find((r) => r.dispatcherThreadId === viewId)?.workerThreadIds[0];
+    if (handedTo && items.some((i) => i.thread.id === handedTo)) select(handedTo, { replace: true });
+  }, [viewId, selected, routes, items, select]);
+
+  // Marking done moves on to the next thing that needs you, like an email inbox.
+  const markDone = useCallback(
+    async (item: InboxItem, done: boolean) => {
+      if (done && item.thread.id === viewId) {
+        const queue = items.filter((i) => i.group === "needs-you");
+        const at = queue.findIndex((i) => i.thread.id === item.thread.id);
+        const next = queue[at + 1] ?? queue[at - 1];
+        if (next) select(next.thread.id);
+        else compose();
+      }
+      await setDone(item.thread.id, done);
+    },
+    [items, viewId, select, compose, setDone],
+  );
+
+  const toggleGroup = useCallback(
+    (group: Group) =>
+      setCollapsedGroups((prev) => (prev.includes(group) ? prev.filter((g) => g !== group) : [...prev, group])),
+    [setCollapsedGroups],
+  );
+
+  // Step through the inbox in on-screen order. From the keyboard inside the
+  // list, focus follows; from the ⌘⌥J/K commands, focus stays where it was
+  // (say, a composer) and the row just scrolls into view.
+  const move = (step: 1 | -1, { focus = true }: { focus?: boolean } = {}) => {
+    const at = ordered.findIndex((i) => i.thread.id === selected?.thread.id);
+    const next = ordered[at === -1 ? (step === 1 ? 0 : ordered.length - 1) : Math.min(ordered.length - 1, Math.max(0, at + step))];
+    if (!next || next.thread.id === selected?.thread.id) return;
+    select(next.thread.id, { replace: true });
+    const row = listRef.current?.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(next.thread.id)}"]`);
+    if (focus) row?.focus();
+    else row?.scrollIntoView({ block: "nearest" });
+  };
+
+  const focusSearch = () => {
+    setInboxOpen(true);
+    requestAnimationFrame(() => searchRef.current?.focus());
+  };
+
+  useWorkflowCommands({
+    "new-task": compose,
+    "mark-done": () => {
+      if (selected?.group === "needs-you") void markDone(selected, true);
+    },
+    "toggle-inbox": () => setInboxOpen((v) => !v),
+    search: focusSearch,
+    close: compose,
+    next: () => move(1, { focus: false }),
+    previous: () => move(-1, { focus: false }),
+  });
+
+  // Only what has to be local: moving through the list while it has focus, and Esc.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
+    if (event.key === "Escape" && selected) {
+      event.preventDefault();
+      compose();
+      return;
+    }
+    if (!listRef.current?.contains(event.target as Node)) return;
+    if (event.key === "j" || event.key === "ArrowDown") move(1);
+    else if (event.key === "k" || event.key === "ArrowUp") move(-1);
+    else return;
+    event.preventDefault();
+  };
+
+  return (
+    <div className="flex h-full min-h-0" onKeyDown={onKeyDown}>
+      {inboxOpen ? (
+        <>
+          <aside
+            style={{ width: inboxWidth }}
+            className="shrink-0 bg-[var(--surface-recessed-soft-solid)]"
+            aria-label="Inbox"
+          >
+            <InboxPane
+              ref={listRef}
+              items={visible}
+              allItems={items}
+              projectFilter={activeProject}
+              onProjectFilterChange={setProjectFilter}
+              query={query}
+              onQueryChange={setQuery}
+              searchRef={searchRef}
+              selectedId={selected?.thread.id ?? null}
+              projectName={projectName}
+              now={now}
+              collapsedGroups={collapsedGroups}
+              onToggleGroup={toggleGroup}
+              onSelect={select}
+              onSetDone={markDone}
+              onCompose={compose}
+              composing={!selected}
+              onCollapse={() => setInboxOpen(false)}
+              loading={loading}
+            />
+          </aside>
+          <ResizeHandle width={inboxWidth} onWidth={setInboxWidth} />
+        </>
+      ) : null}
+      <main className="min-w-0 flex-1">
+        {selected ? (
+          <Detail
+            key={selected.thread.id}
+            item={selected}
+            project={projectName.get(selected.thread.projectId)}
+            dispatcherLabel={dispatcherLabel}
+            inboxHidden={!inboxOpen}
+            onShowInbox={() => setInboxOpen(true)}
+            onSetDone={(done) => void markDone(selected, done)}
+            onClose={compose}
+          />
+        ) : (
+          <div className="relative h-full">
+            {!inboxOpen ? (
+              <button
+                type="button"
+                onClick={() => setInboxOpen(true)}
+                className="absolute left-4 top-4 z-10 cursor-pointer rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors duration-150 hover:bg-state-hover hover:text-foreground"
+              >
+                Show inbox
+              </button>
+            ) : null}
+            <ComposeView
+              onDispatch={dispatch}
+              projectName={projectName}
+              routes={routes}
+              threadById={threadById}
+              now={now}
+              onOpen={select}
+              focusRequest={composeFocus}
+              dispatcherLabel={dispatcherLabel}
+            />
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
+
+export default definePluginApp((app) => {
+  app.slots.navPanel({ id: "workflow", title: "Workflow", icon: "ListTodo", path: PANEL_PATH, component: WorkflowPage });
+  app.slots.settingsSection({
+    id: "dispatcher",
+    title: "Dispatcher",
+    description: "The agent that routes each new task to the right project and model.",
+    component: DispatcherSettings,
+  });
+  registerWorkflowIcons(app);
+  registerWorkflowCommands(app);
+});
