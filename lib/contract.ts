@@ -24,6 +24,8 @@ export const threadPullRequestSchema = z.object({
   /** Lines added and removed, when GitHub reported them. */
   additions: z.number().optional(),
   deletions: z.number().optional(),
+  /** When it merged or closed (ms), for settled PRs. */
+  settledAt: z.number().optional(),
 });
 export type ThreadPullRequest = z.infer<typeof threadPullRequestSchema>;
 
@@ -51,10 +53,16 @@ export const rpcContract = defineRpcContract({
   /** The dispatcher's setup, for the settings section, plus the default instructions. */
   config: { input: z.null(), output: z.object({ config: dispatcherConfigSchema, defaultInstructions: z.string() }) },
   setConfig: { input: dispatcherConfigSchema.partial(), output: z.object({ config: dispatcherConfigSchema }) },
-  /** Every PR each thread opened (from its own events), with its state on GitHub. */
+  /**
+   * Per thread, from its own events: every PR it opened (with its state on
+   * GitHub), and when you last sent it a message.
+   */
   pullRequests: {
     input: z.object({ threadIds: z.array(z.string()).max(300) }),
-    output: z.record(z.string(), z.array(threadPullRequestSchema)),
+    output: z.record(
+      z.string(),
+      z.object({ pullRequests: z.array(threadPullRequestSchema), lastUserMessageAt: z.number().nullable() }),
+    ),
   },
   /** Mark a root thread done (it leaves "Needs you"), or reopen it. */
   setDone: { input: z.object({ threadId: z.string(), done: z.boolean() }), output: z.object({ ok: z.literal(true) }) },

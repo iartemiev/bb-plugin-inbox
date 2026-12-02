@@ -12,6 +12,10 @@ const pullRequestSchema = z.looseObject({
   url: z.string(),
   additions: z.number().optional(),
   deletions: z.number().optional(),
+  /** When it merged or closed (ms); ours, from GitHub. */
+  settledAt: z.number().optional(),
+  /** bb's: when the PR last changed on GitHub (ISO). */
+  updatedAt: z.string().optional(),
 });
 export type PullRequest = z.infer<typeof pullRequestSchema>;
 

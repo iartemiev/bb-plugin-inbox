@@ -54,15 +54,26 @@ const MAX_PR_THREADS = 300;
  * Every PR each thread opened, read by our server from the thread's own
  * events (bb's PR plugin only knows each environment's current branch).
  */
-function useThreadPullRequests(threadIds: readonly string[]): ReadonlyMap<string, readonly ThreadPullRequest[]> {
+function useThreadPullRequests(threadIds: readonly string[]) {
   const rpc = useRpc<typeof rpcContract>();
-  const [byThread, setByThread] = useState<ReadonlyMap<string, readonly ThreadPullRequest[]>>(() => new Map());
+  const [state, setState] = useState<{
+    byThread: ReadonlyMap<string, readonly ThreadPullRequest[]>;
+    lastUserMessageAt: ReadonlyMap<string, number>;
+  }>(() => ({ byThread: new Map(), lastUserMessageAt: new Map() }));
   // A stable key, so new thread objects with the same ids don't refetch.
   const key = threadIds.slice(0, MAX_PR_THREADS).join(",");
   const refetch = useCallback(() => {
     if (!key) return;
     rpc.call("pullRequests", { threadIds: key.split(",") }).then(
-      (data) => setByThread(new Map(Object.entries(data))),
+      (data) => {
+        const entries = Object.entries(data);
+        setState({
+          byThread: new Map(entries.map(([id, row]) => [id, row.pullRequests])),
+          lastUserMessageAt: new Map(
+            entries.flatMap(([id, row]) => (row.lastUserMessageAt === null ? [] : [[id, row.lastUserMessageAt] as const])),
+          ),
+        });
+      },
       () => {},
     );
   }, [rpc, key]);
@@ -72,7 +83,7 @@ function useThreadPullRequests(threadIds: readonly string[]): ReadonlyMap<string
     return () => window.clearInterval(id);
   }, [refetch]);
   useRealtime(PRS_CHANGED, refetch);
-  return byThread;
+  return state;
 }
 
 const LIFECYCLES = { experimental_lifecycles: ["active", "archived"] } as const;
@@ -94,10 +105,10 @@ export function useInbox() {
     [threads],
   );
   const byEnvironment = usePullRequests(environmentIds);
-  const byThread = useThreadPullRequests(liveThreadIds);
+  const { byThread, lastUserMessageAt } = useThreadPullRequests(liveThreadIds);
   const items = useMemo(
-    () => buildInbox(threads, routes, { byEnvironment, byThread }, done),
-    [threads, routes, byEnvironment, byThread, done],
+    () => buildInbox(threads, routes, { byEnvironment, byThread }, done, lastUserMessageAt),
+    [threads, routes, byEnvironment, byThread, done, lastUserMessageAt],
   );
   /** PRs one thread opened (its own, not its sub-threads'), for viewing a sub-thread. */
   const pullRequestsOf = useCallback(

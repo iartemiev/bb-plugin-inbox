@@ -17,7 +17,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 const run = promisify(execFile);
 
 const PR_URL = /https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/g;
-const SCANS_KEY = "pr-scans-v2";
+const SCANS_KEY = "pr-scans-v3";
 const PAGE = 100; // bb's limit per request
 /** Don't read more than this many events of one thread in one go. */
 const MAX_PAGES = 300;
@@ -25,7 +25,12 @@ const MAX_PAGES = 300;
 const FRESH_MS = 60_000;
 const SETTLED_FRESH_MS = 30 * 60_000;
 
-const scanSchema = z.object({ seq: z.number(), urls: z.array(z.string()) });
+const scanSchema = z.object({
+  seq: z.number(),
+  urls: z.array(z.string()),
+  /** When you last sent the thread a message (ms). */
+  lastUserAt: z.number().nullable(),
+});
 type Scan = z.infer<typeof scanSchema>;
 
 /** "git@github.com:owner/name.git" or "https://github.com/owner/name" → "owner/name". */
@@ -78,9 +83,10 @@ export function createPullRequestTracker(bb: BbPluginApi, onChange: () => void) 
       const thread = await bb.sdk.threads.get({ threadId }).catch(() => null);
       if (!thread || !("projectId" in thread)) return false;
       const repo = await projectRepo(thread.projectId);
-      const prev = scans.get(threadId) ?? { seq: 0, urls: [] };
+      const prev = scans.get(threadId) ?? { seq: 0, urls: [], lastUserAt: null };
       const urls = new Set(prev.urls);
       let seq = prev.seq;
+      let lastUserAt = prev.lastUserAt;
       for (let page = 0; page < MAX_PAGES; page++) {
         const rows = await bb.sdk.threads.events.list({
           threadId,
@@ -90,6 +96,9 @@ export function createPullRequestTracker(bb: BbPluginApi, onChange: () => void) 
         });
         for (const row of rows) {
           seq = Math.max(seq, row.seq);
+          if (row.type === "client/turn/requested" && (row.data as { initiator?: string }).initiator === "user") {
+            lastUserAt = Math.max(lastUserAt ?? 0, row.createdAt);
+          }
           // Only PRs this thread opened: a finished command that ran `gh pr create`.
           // Links it merely read or mentioned don't count.
           if (row.type !== "item/completed") continue;
@@ -103,8 +112,8 @@ export function createPullRequestTracker(bb: BbPluginApi, onChange: () => void) 
         }
         if (rows.length < PAGE) break;
       }
-      const found = urls.size > prev.urls.length;
-      scans.set(threadId, { seq, urls: [...urls] });
+      const found = urls.size > prev.urls.length || lastUserAt !== prev.lastUserAt;
+      scans.set(threadId, { seq, urls: [...urls], lastUserAt });
       saveSoon();
       return found;
     });
@@ -120,7 +129,7 @@ export function createPullRequestTracker(bb: BbPluginApi, onChange: () => void) 
       try {
         const { stdout } = await run(
           "gh",
-          ["api", `repos/${owner}/${name}/pulls/${number}`, "--jq", "{number,title,state,draft,merged_at,html_url,additions,deletions}"],
+          ["api", `repos/${owner}/${name}/pulls/${number}`, "--jq", "{number,title,state,draft,merged_at,closed_at,html_url,additions,deletions}"],
           {
             timeout: 15_000,
             env: { ...process.env, PATH: `${process.env.PATH ?? ""}:/opt/homebrew/bin:/usr/local/bin:/usr/bin` },
@@ -132,6 +141,7 @@ export function createPullRequestTracker(bb: BbPluginApi, onChange: () => void) 
           state: string;
           draft: boolean;
           merged_at: string | null;
+          closed_at: string | null;
           html_url: string;
           additions?: number;
           deletions?: number;
@@ -142,8 +152,10 @@ export function createPullRequestTracker(bb: BbPluginApi, onChange: () => void) 
           state: raw.merged_at ? "merged" : raw.state === "closed" ? "closed" : raw.draft ? "draft" : "open",
           url: raw.html_url,
           repo: `${owner}/${name}`,
-          additions: raw.additions,
-          deletions: raw.deletions,
+          // RPC results can't carry undefined: leave out what GitHub didn't say.
+          ...(typeof raw.additions === "number" ? { additions: raw.additions } : {}),
+          ...(typeof raw.deletions === "number" ? { deletions: raw.deletions } : {}),
+          ...(raw.closed_at ? { settledAt: Date.parse(raw.closed_at) } : {}),
         };
         const changed = cached?.pr.state !== pr.state || cached?.pr.title !== pr.title;
         states.set(url, { pr, at: Date.now() });
@@ -162,20 +174,22 @@ export function createPullRequestTracker(bb: BbPluginApi, onChange: () => void) 
       if (await scan(threadId).catch(() => false)) onChange();
     },
     /** PRs per thread, for the threads asked about (unscanned ones are scanned now). */
-    async forThreads(threadIds: readonly string[]): Promise<Record<string, ThreadPullRequest[]>> {
+    async forThreads(
+      threadIds: readonly string[],
+    ): Promise<Record<string, { pullRequests: ThreadPullRequest[]; lastUserMessageAt: number | null }>> {
       await load();
       const ids = [...new Set(threadIds)];
       // A few at a time: a first scan of a long thread reads many events.
       for (let i = 0; i < ids.length; i += 6) {
         await Promise.all(ids.slice(i, i + 6).map((id) => (scans.has(id) ? null : scan(id).catch((cause) => (bb.log.warn(`scan ${id}: ${String(cause)}`), false)))));
       }
-      const out: Record<string, ThreadPullRequest[]> = {};
+      const out: Record<string, { pullRequests: ThreadPullRequest[]; lastUserMessageAt: number | null }> = {};
       await Promise.all(
         ids.map(async (id) => {
-          const urls = scans.get(id)?.urls ?? [];
-          if (!urls.length) return;
-          const prs = (await Promise.all(urls.map(status))).filter((pr): pr is ThreadPullRequest => pr !== null);
-          if (prs.length) out[id] = prs;
+          const scan = scans.get(id);
+          if (!scan) return;
+          const prs = (await Promise.all(scan.urls.map(status))).filter((pr): pr is ThreadPullRequest => pr !== null);
+          if (prs.length || scan.lastUserAt !== null) out[id] = { pullRequests: prs, lastUserMessageAt: scan.lastUserAt };
         }),
       );
       return out;

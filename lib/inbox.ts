@@ -71,9 +71,14 @@ export function treePullRequests(tree: readonly PluginSidebarThread[], sources: 
   const byUrl = new Map<string, PullRequest>();
   for (const t of tree) {
     for (const pr of sources.byThread.get(t.id) ?? []) byUrl.set(pr.url, pr);
-    // bb's own read is fresher for its environment's PR.
+    // bb's own read is fresher for its environment's PR. Without our settle
+    // time, its last update on GitHub stands in.
     const env = t.environment?.id ? sources.byEnvironment.get(t.environment.id) : undefined;
-    if (env) byUrl.set(env.url, { ...byUrl.get(env.url), ...env });
+    if (env) {
+      const ours = byUrl.get(env.url);
+      const settledAt = ours?.settledAt ?? (isSettled(env) && env.updatedAt ? Date.parse(env.updatedAt) : undefined);
+      byUrl.set(env.url, { ...ours, ...env, settledAt });
+    }
   }
   return [...byUrl.values()].sort((a, b) => (PR_RANK[a.state] ?? 4) - (PR_RANK[b.state] ?? 4) || b.number - a.number);
 }
@@ -85,6 +90,8 @@ export function buildInbox(
   routes: readonly Route[],
   sources: PullRequestSources,
   done: Readonly<Record<string, number>>,
+  /** When you last messaged each thread (ms), where known. */
+  lastUserMessageAt: ReadonlyMap<string, number> = new Map(),
 ): InboxItem[] {
   const children = new Map<string, PluginSidebarThread[]>();
   for (const t of threads) {
@@ -151,8 +158,12 @@ export function buildInbox(
     // before (bb doesn't always count turns a sub-thread started as attention).
     const fresh = thread.isUnread;
     const markedDone = !fresh && (done[thread.id] ?? 0) >= thread.latestAttentionAt;
-    // Every PR it opened is merged or closed: nothing left to review.
-    const prFinished = !fresh && prs.length > 0 && prs.every(isSettled);
+    // Every PR it opened is merged or closed, and you haven't messaged the
+    // thread since the last one did: nothing left to review. (Talking to it
+    // after its PRs closed means the work isn't over.)
+    const lastAsked = Math.max(0, ...tree.map((t) => lastUserMessageAt.get(t.id) ?? 0));
+    const lastSettled = Math.max(0, ...prs.map((p) => p.settledAt ?? Infinity));
+    const prFinished = !fresh && prs.length > 0 && prs.every(isSettled) && lastSettled > lastAsked;
 
     let group: Group;
     let reason: Reason;
