@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import type { Group, InboxItem, Reason } from "@/lib/inbox";
 import type { PullRequest } from "@/lib/pull-requests";
 import { relativeTime } from "@/lib/use-workflow";
+import { PrHoverCard } from "./pr-hover";
 
 export const GROUPS: ReadonlyArray<{ id: Group; title: string; empty: string }> = [
   { id: "needs-you", title: "Needs you", empty: "You're all caught up." },
@@ -91,7 +92,6 @@ export function PrBadge({ pr, className }: { pr: PullRequest; className?: string
     <span
       className={cn("inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium tabular-nums", className)}
       style={{ background: tint(state.color), color: `var(${state.color})` }}
-      title={`PR #${pr.number}: ${pr.title} (${state.label.toLowerCase()})`}
     >
       <PrStateIcon pr={pr} />#{pr.number}
       <span className="font-normal opacity-90">{state.label}</span>
@@ -116,7 +116,6 @@ export function PrSummary({ prs, className }: { prs: readonly PullRequest[]; cla
     <span
       className={cn("inline-flex h-5 shrink-0 items-center gap-1.5 rounded px-1.5 text-[11px] font-medium tabular-nums", className)}
       style={{ background: tint(lead.color), color: `var(${lead.color})` }}
-      title={[`${prs.length} PRs: ${summary}`, ...prs.map((pr) => `#${pr.number} ${pr.title} (${prState(pr).label.toLowerCase()})`)].join("\n")}
       aria-label={`${prs.length} pull requests: ${summary}`}
     >
       <PrStateIcon pr={first} />
@@ -234,7 +233,11 @@ const InboxRow = memo(function InboxRow({
               {reason && !done ? (
                 <span className="min-w-0 truncate before:mr-1.5 before:content-['·']">{reason.text}</span>
               ) : null}
-              <PrSummary prs={item.prs} className="ml-auto" />
+              {item.prs.length ? (
+                <PrHoverCard prs={item.prs}>
+                  <PrSummary prs={item.prs} />
+                </PrHoverCard>
+              ) : null}
             </span>
           </span>
         </button>

@@ -21,6 +21,9 @@ export const threadPullRequestSchema = z.object({
   url: z.string(),
   /** owner/name */
   repo: z.string(),
+  /** Lines added and removed, when GitHub reported them. */
+  additions: z.number().optional(),
+  deletions: z.number().optional(),
 });
 export type ThreadPullRequest = z.infer<typeof threadPullRequestSchema>;
 

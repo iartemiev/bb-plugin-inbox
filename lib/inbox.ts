@@ -70,7 +70,7 @@ export function treePullRequests(tree: readonly PluginSidebarThread[], sources: 
     for (const pr of sources.byThread.get(t.id) ?? []) byUrl.set(pr.url, pr);
     // bb's own read is fresher for its environment's PR.
     const env = t.environment?.id ? sources.byEnvironment.get(t.environment.id) : undefined;
-    if (env) byUrl.set(env.url, env);
+    if (env) byUrl.set(env.url, { ...byUrl.get(env.url), ...env });
   }
   return [...byUrl.values()].sort((a, b) => (PR_RANK[a.state] ?? 4) - (PR_RANK[b.state] ?? 4) || b.number - a.number);
 }

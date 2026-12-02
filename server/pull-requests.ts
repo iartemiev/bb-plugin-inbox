@@ -120,7 +120,7 @@ export function createPullRequestTracker(bb: BbPluginApi, onChange: () => void) 
       try {
         const { stdout } = await run(
           "gh",
-          ["api", `repos/${owner}/${name}/pulls/${number}`, "--jq", "{number,title,state,draft,merged_at,html_url}"],
+          ["api", `repos/${owner}/${name}/pulls/${number}`, "--jq", "{number,title,state,draft,merged_at,html_url,additions,deletions}"],
           {
             timeout: 15_000,
             env: { ...process.env, PATH: `${process.env.PATH ?? ""}:/opt/homebrew/bin:/usr/local/bin:/usr/bin` },
@@ -133,6 +133,8 @@ export function createPullRequestTracker(bb: BbPluginApi, onChange: () => void) 
           draft: boolean;
           merged_at: string | null;
           html_url: string;
+          additions?: number;
+          deletions?: number;
         };
         const pr: ThreadPullRequest = {
           number: raw.number,
@@ -140,6 +142,8 @@ export function createPullRequestTracker(bb: BbPluginApi, onChange: () => void) 
           state: raw.merged_at ? "merged" : raw.state === "closed" ? "closed" : raw.draft ? "draft" : "open",
           url: raw.html_url,
           repo: `${owner}/${name}`,
+          additions: raw.additions,
+          deletions: raw.deletions,
         };
         const changed = cached?.pr.state !== pr.state || cached?.pr.title !== pr.title;
         states.set(url, { pr, at: Date.now() });

@@ -10,6 +10,8 @@ const pullRequestSchema = z.looseObject({
   title: z.string(),
   state: z.string(), // "draft" | "open" | "merged" | "closed"
   url: z.string(),
+  additions: z.number().optional(),
+  deletions: z.number().optional(),
 });
 export type PullRequest = z.infer<typeof pullRequestSchema>;
 
