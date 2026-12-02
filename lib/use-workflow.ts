@@ -79,6 +79,20 @@ export function useInbox() {
   };
 }
 
+/**
+ * Just what the Threads panel needs: every thread (active and archived), how
+ * they lead to one another, and which are dispatchers. Light enough to run in
+ * bb's side panel, where the page's own state isn't available.
+ */
+export function useThreadFamily() {
+  const { threads } = useSidebarThreads(LIFECYCLES);
+  const { routes } = useWorkflowState();
+  const threadById = useMemo(() => new Map(threads.map((t) => [t.id, t])), [threads]);
+  const lineage = useMemo(() => buildLineage(threads, routes), [threads, routes]);
+  const dispatcherIds = useMemo(() => new Set(routes.map((r) => r.dispatcherThreadId)), [routes]);
+  return { threadById, lineage, dispatcherIds };
+}
+
 /** Text an item can be found by: title, project, branch and PR number. */
 export function searchText(item: InboxItem, projectName: ReadonlyMap<string, string>): string {
   const pr = item.pr ? `#${item.pr.number} ${item.pr.title}` : "";

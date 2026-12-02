@@ -1,14 +1,10 @@
-// The thread view: a header that says what this is and what you can do, bb's
-// own live chat, and, on the right, a panel you can show or hide with the
-// thread's family: the dispatcher that started it, its parents, and every
-// sub-thread. Any thread in that panel opens right here.
+// The thread view: a header that says what this is and what you can do, and
+// bb's own live chat. The thread's family (dispatcher, parents, sub-threads)
+// is in the Threads tab of bb's side panel; the header button shows or hides it.
 import { useEffect, useMemo } from "react";
 import type { ReactNode } from "react";
 import {
-  experimental_ProviderIcon as ProviderIcon,
   experimental_ThreadActionsMenu as ThreadActionsMenu,
-  experimental_ThreadStatusGlyph as ThreadStatusGlyph,
-  experimental_useProviders as useProviders,
   ThreadChat,
   ThreadTitle,
   useBbNavigate,
@@ -19,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { isBusy, type Group, type InboxItem, type Lineage } from "@/lib/inbox";
-import { usePersistentState } from "@/lib/use-workflow";
+import { useThreadsTab } from "@/lib/panel";
 import type { Route } from "../../server";
 import { actionTarget, describeReason, PrBadge } from "./inbox";
 
@@ -58,123 +54,6 @@ function LinkChip({ icon, children, onClick, title }: { icon: string; children: 
   );
 }
 
-/**
- * The thread's family as a tree, from the top (usually the dispatcher) down
- * through every sub-thread. The open thread is highlighted and the path to it
- * is marked; anything here opens in place.
- */
-function ThreadPanel({
-  threadId,
-  threadById,
-  lineage,
-  dispatcherIds,
-  onOpen,
-  onHide,
-}: {
-  threadId: string;
-  threadById: ReadonlyMap<string, PluginSidebarThread>;
-  lineage: Lineage;
-  dispatcherIds: ReadonlySet<string>;
-  onOpen: (threadId: string) => void;
-  onHide: () => void;
-}) {
-  const { providers } = useProviders();
-  const { top, path } = useMemo(() => {
-    const chain = [threadId];
-    for (let up = lineage.parentOf(threadId); up && !chain.includes(up); up = lineage.parentOf(up)) chain.unshift(up);
-    return { top: chain[0]!, path: new Set(chain) };
-  }, [threadId, lineage]);
-
-  const rows: Array<{ id: string; depth: number }> = [];
-  const walk = (id: string, depth: number) => {
-    rows.push({ id, depth });
-    for (const child of lineage.childrenOf(id)) walk(child, depth + 1);
-  };
-  walk(top, 0);
-  const running = rows.filter((r) => {
-    const t = threadById.get(r.id);
-    return t && isBusy(t);
-  }).length;
-
-  return (
-    <aside aria-label="Threads" className="flex w-72 shrink-0 flex-col border-l border-[var(--border-seam)] bg-[var(--surface-recessed-soft-solid)]">
-      <header className="flex items-center gap-2 px-4 pb-2 pt-3.5">
-        <h3 className="text-[13px] font-semibold">Threads</h3>
-        <span className="text-xs tabular-nums text-muted-foreground">
-          {rows.length}
-          {running ? ` · ${running} running` : ""}
-        </span>
-        <Button variant="ghost" size="sm" onClick={onHide} aria-label="Hide threads panel" className="ml-auto w-7 px-0">
-          <Icon name="X" />
-        </Button>
-      </header>
-      <ul role="tree" aria-label="Thread family" className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-        {rows.map(({ id, depth }) => {
-          const thread = threadById.get(id);
-          const current = id === threadId;
-          const onPath = path.has(id) && !current;
-          const dispatcher = dispatcherIds.has(id);
-          const provider = thread ? providers.find((p) => p.id === thread.providerId) : undefined;
-          return (
-            <li key={id} role="treeitem" aria-current={current ? "page" : undefined} aria-level={depth + 1}>
-              <button
-                type="button"
-                onClick={() => onOpen(id)}
-                className={cn(
-                  "relative flex w-full cursor-pointer items-start gap-2 rounded-lg py-1.5 pr-2 text-left transition-colors duration-150 hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-                  current && "bg-state-active hover:bg-state-active",
-                )}
-                style={{ paddingLeft: `${0.5 + depth * 0.875}rem` }}
-              >
-                {/* Guides: a line for each level above this one. */}
-                {Array.from({ length: depth }, (_, level) => (
-                  <span
-                    key={level}
-                    aria-hidden
-                    className="absolute inset-y-0 w-px bg-[var(--border-seam)]"
-                    style={{ left: `${0.5 + level * 0.875 + 0.4375}rem` }}
-                  />
-                ))}
-                <span className="relative z-10 mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full bg-[var(--surface-recessed-soft-solid)]">
-                  {thread ? (
-                    <ThreadStatusGlyph indicator={thread.indicator} size="compact" />
-                  ) : (
-                    <span className="size-1.5 rounded-full bg-muted-foreground/50" />
-                  )}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span
-                    className={cn(
-                      "line-clamp-2 text-[13px] leading-5",
-                      current ? "font-medium text-foreground" : onPath ? "text-foreground" : "text-muted-foreground",
-                    )}
-                  >
-                    {thread || dispatcher ? <ThreadTitle threadId={id} /> : <span className="italic">Deleted thread</span>}
-                  </span>
-                  <span className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-                    {dispatcher ? (
-                      <>
-                        <Icon name="workflow/send" className="size-3" />
-                        Dispatcher
-                      </>
-                    ) : thread ? (
-                      <>
-                        <ProviderIcon providerKind="agent" provider={provider ?? { id: thread.providerId }} aria-hidden className="size-3" />
-                        {provider?.displayName ?? thread.providerId}
-                      </>
-                    ) : null}
-                    {thread?.isArchived ? <span>· archived</span> : null}
-                  </span>
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </aside>
-  );
-}
-
 export function Detail({
   threadId,
   item,
@@ -208,7 +87,7 @@ export function Detail({
 }) {
   const navigate = useBbNavigate();
   const sdk = useSdk();
-  const [panelOpen, setPanelOpen] = usePersistentState("thread-panel", true);
+  const threadsTab = useThreadsTab();
   const thread = threadById.get(threadId);
   const dispatcherIds = useMemo(() => new Set(routes.map((r) => r.dispatcherThreadId)), [routes]);
   const isRoot = item?.thread.id === threadId;
@@ -302,11 +181,11 @@ export function Detail({
             />
           ) : null}
           <Button
-            variant={panelOpen ? "secondary" : "ghost"}
+            variant={threadsTab.showing ? "secondary" : "ghost"}
             size="sm"
-            onClick={() => setPanelOpen((open) => !open)}
-            aria-label={panelOpen ? "Hide threads panel" : "Show threads panel"}
-            aria-pressed={panelOpen}
+            onClick={threadsTab.toggle}
+            aria-label={threadsTab.showing ? "Hide threads panel" : "Show threads panel"}
+            aria-pressed={threadsTab.showing}
             className="w-8 px-0"
           >
             <Icon name="workflow/panel-right" />
@@ -328,16 +207,6 @@ export function Detail({
             className="[&_[data-app-composer]]:mx-auto [&_[data-app-composer]]:max-w-[728px]"
           />
         </div>
-        {panelOpen ? (
-          <ThreadPanel
-            threadId={threadId}
-            threadById={threadById}
-            lineage={lineage}
-            dispatcherIds={dispatcherIds}
-            onOpen={onOpen}
-            onHide={() => setPanelOpen(false)}
-          />
-        ) : null}
       </div>
     </div>
   );

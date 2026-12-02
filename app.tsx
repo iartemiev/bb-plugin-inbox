@@ -16,6 +16,8 @@ import { cn } from "@/lib/utils";
 import { registerWorkflowCommands, useWorkflowCommands } from "@/lib/commands";
 import { registerWorkflowIcons } from "@/lib/icons";
 import { DispatcherSettings } from "@/components/workflow/settings";
+import { ThreadPanel } from "@/components/workflow/thread-panel";
+import { THREADS_TAB } from "@/lib/panel";
 import type { Group, InboxItem } from "@/lib/inbox";
 import { isTyping, searchText, useInbox, useNow, usePersistentState } from "@/lib/use-workflow";
 import { ComposeView } from "@/components/workflow/compose";
@@ -25,6 +27,7 @@ import { GROUPS, InboxPane } from "@/components/workflow/inbox";
 const PANEL_PATH = "workflow";
 /** The compose view's own sub-path, so the bare root can mean "restore". */
 const COMPOSE = "new";
+
 const INBOX_WIDTH = { min: 300, default: 400, max: 720 };
 
 /** A drag handle between the inbox and the detail pane. Double-click resets it. */
@@ -71,6 +74,20 @@ function ResizeHandle({ width, onWidth }: { width: number; onWidth: (width: numb
       />
     </div>
   );
+}
+
+/** The thread a sub-path shows, or null for the compose view. */
+function threadIdOf(subPath: string | undefined): string | null {
+  const id = subPath ? decodeURIComponent(subPath.split("/")[0] ?? "") : "";
+  return id && id !== COMPOSE ? id : null;
+}
+
+/** The native side-panel tab: the Threads panel for whatever thread the page shows. */
+function ThreadsTab({ subPath }: PluginNavPanelProps) {
+  const navigate = useBbNavigate();
+  const threadId = threadIdOf(subPath);
+  if (!threadId) return <p className="p-4 text-sm text-muted-foreground">Open a thread to see its family.</p>;
+  return <ThreadPanel threadId={threadId} onOpen={(id) => navigate.toPluginPanel(PANEL_PATH, { subPath: id })} />;
 }
 
 function WorkflowPage({ subPath }: PluginNavPanelProps) {
@@ -304,6 +321,20 @@ export default definePluginApp((app) => {
     title: "Dispatcher",
     description: "The agent that routes each new task to the right project and model.",
     component: DispatcherSettings,
+  });
+  // The Threads panel lives in bb's own side panel on this page (resizable,
+  // closable, next to bb's other tabs). It reads the open thread from the
+  // page's sub-path, so it follows whatever the page shows.
+  app.slots.experimental_tab({
+    id: THREADS_TAB.id,
+    title: "Threads",
+    tooltip: "The open thread's dispatcher, parents and sub-threads",
+    icon: "workflow/tree",
+    layout: "flush",
+    context: THREADS_TAB.context,
+    availability: "fixed",
+    useVisible: ({ subPath }) => threadIdOf(subPath) !== null,
+    component: ThreadsTab,
   });
   registerWorkflowIcons(app);
   registerWorkflowCommands(app);
