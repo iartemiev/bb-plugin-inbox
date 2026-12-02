@@ -37,12 +37,12 @@ const STATUS: Record<Group, { label: string; dot: string }> = {
   archived: { label: "Archived", dot: "bg-muted-foreground" },
 };
 
-/** One labeled fact in the details grid. */
+/** One labeled fact: a row of the details list, label and value in aligned columns. */
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 items-center gap-3">
-      <dt className="w-16 shrink-0 text-xs text-muted-foreground">{label}</dt>
-      <dd className="flex min-w-0 items-center gap-1.5 text-[13px] text-foreground">{children}</dd>
+    <div className="contents">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="flex min-w-0 items-center gap-1.5 text-foreground">{children}</dd>
     </div>
   );
 }
@@ -64,17 +64,20 @@ function FieldLink({ children, onClick, title }: { children: ReactNode; onClick:
 /** How many PRs show before "Show all". */
 const PR_PREVIEW = 3;
 
-/** The thread's PRs, one per line: state, number, title, and a link out. */
+/** The thread's PRs in a small card, one per line: state, number, title. Each opens on GitHub. */
 function PullRequestList({ prs }: { prs: readonly PullRequest[] }) {
   const [all, setAll] = useState(false);
   const shown = all ? prs : prs.slice(0, PR_PREVIEW);
   return (
-    <section aria-label="Pull requests" className="mt-3">
-      <h3 className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
+    <section
+      aria-label="Pull requests"
+      className="w-full min-w-0 max-w-[30rem] rounded-lg border border-[var(--border-seam)] py-1"
+    >
+      <h3 className="flex items-center gap-1.5 px-3 pb-0.5 pt-1.5 text-xs text-muted-foreground">
         Pull requests
-        <span className="tabular-nums">{prs.length}</span>
+        <span className="tabular-nums">· {prs.length}</span>
       </h3>
-      <ul className="-mx-2 flex flex-col">
+      <ul className="flex flex-col px-1">
         {shown.map((pr) => {
           const state = prState(pr);
           return (
@@ -83,26 +86,15 @@ function PullRequestList({ prs }: { prs: readonly PullRequest[] }) {
                 href={pr.url}
                 target="_blank"
                 rel="noreferrer"
-                title={`Open #${pr.number} on GitHub`}
-                className="group grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-2 rounded-md px-2 py-1 text-[13px] transition-colors duration-150 hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                title={`#${pr.number} ${pr.title}\nOpen on GitHub`}
+                className="flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] transition-colors duration-150 hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               >
-                <span
-                  className="inline-flex h-5 w-[4.75rem] items-center gap-1 rounded px-1.5 text-[11px] font-medium"
-                  style={{
-                    background: `color-mix(in oklab, var(${state.color}) 16%, transparent)`,
-                    color: `var(${state.color})`,
-                  }}
-                >
-                  <PrStateIcon pr={pr} />
+                <PrStateIcon pr={pr} className="size-3.5" />
+                <span className="shrink-0 tabular-nums text-muted-foreground">#{pr.number}</span>
+                <span className="min-w-0 flex-1 truncate">{pr.title}</span>
+                <span className="shrink-0 text-xs" style={{ color: `var(${state.color})` }}>
                   {state.label}
                 </span>
-                <span className="tabular-nums text-muted-foreground">#{pr.number}</span>
-                <span className="truncate">{pr.title}</span>
-                <Icon
-                  name="ExternalLink"
-                  fallback="workflow/arrow-right"
-                  className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
-                />
               </a>
             </li>
           );
@@ -112,7 +104,7 @@ function PullRequestList({ prs }: { prs: readonly PullRequest[] }) {
         <button
           type="button"
           onClick={() => setAll((v) => !v)}
-          className="mt-0.5 cursor-pointer rounded text-xs text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="mx-1 mb-0.5 cursor-pointer rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
           {all ? "Show fewer" : `Show all ${prs.length}`}
         </button>
@@ -202,7 +194,7 @@ export function Detail({
             </Button>
           ) : null}
           <div className="min-w-[14rem] flex-1">
-            <h2 className="line-clamp-2 text-lg font-semibold leading-7 tracking-tight">
+            <h2 className="line-clamp-2 break-words text-lg [&_*]:whitespace-normal font-semibold leading-7 tracking-tight">
               <ThreadTitle threadId={threadId} />
             </h2>
             {status || reason ? (
@@ -228,7 +220,7 @@ export function Detail({
               </p>
             ) : null}
           </div>
-          <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
             {isRoot && item?.group === "needs-you" ? (
               <Button
                 size="sm"
@@ -282,67 +274,68 @@ export function Detail({
           </div>
         </div>
 
-        <dl className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-x-6 gap-y-1.5">
-          {isDispatcher ? (
-            <Field label="Role">
-              <Icon name="workflow/send" className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="truncate">{dispatcherLabel ? `Dispatcher · ${dispatcherLabel}` : "Dispatcher"}</span>
-            </Field>
-          ) : null}
-          {!isDispatcher && project ? (
-            <Field label="Project">
-              <Icon name="Folder" className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="truncate">{project}</span>
-            </Field>
-          ) : null}
-          {!isDispatcher && branch ? (
-            <Field label="Branch">
-              <Icon name="GitBranch" className="size-3.5 shrink-0 text-muted-foreground" />
-              <span title={branch} className="truncate font-mono text-[12px]">
-                {branch}
-              </span>
-            </Field>
-          ) : null}
-          {thread ? (
-            <Field label="Agent">
-              <ProviderIcon
-                providerKind="agent"
-                provider={provider ?? { id: thread.providerId }}
-                aria-hidden
-                className="size-3.5 shrink-0"
-              />
-              <span className="truncate">{provider?.displayName ?? thread.providerId}</span>
-            </Field>
-          ) : null}
-          {thread ? (
-            <Field label="Started">
-              <span title={new Date(thread.createdAt).toLocaleString()} className="tabular-nums">
-                {relativeTime(thread.createdAt, now) === "now"
-                  ? "just now"
-                  : `${relativeTime(thread.createdAt, now)} ago`}
-              </span>
-            </Field>
-          ) : null}
-          {thread?.parentThreadId ? (
-            <Field label="Parent">
-              <FieldLink onClick={() => onOpen(thread.parentThreadId!)} title="Open the parent thread">
-                <span className="truncate">
-                  <ThreadTitle threadId={thread.parentThreadId} />
-                </span>
-              </FieldLink>
-            </Field>
-          ) : null}
-          {dispatchedBy ? (
-            <Field label="Routed by">
-              <FieldLink onClick={() => onOpen(dispatchedBy)} title="Open the dispatcher that routed this">
-                <Icon name="workflow/send" className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="truncate">Dispatcher</span>
-              </FieldLink>
-            </Field>
-          ) : null}
-        </dl>
-
-        {prs.length > 0 ? <PullRequestList prs={prs} /> : null}
+        {/* Details on the left, PRs beside them; stacked when the column is narrow. */}
+        <div className="@container mt-4">
+          <div className="flex flex-col gap-4 @2xl:flex-row @2xl:items-start @2xl:gap-10">
+            <dl className="grid w-full max-w-[24rem] shrink-0 grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-[13px] leading-5 @2xl:w-[22rem]">
+              {isDispatcher ? (
+                <Field label="Role">
+                  <Icon name="workflow/send" className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="truncate">{dispatcherLabel ? `Dispatcher · ${dispatcherLabel}` : "Dispatcher"}</span>
+                </Field>
+              ) : null}
+              {!isDispatcher && project ? (
+                <Field label="Project">
+                  <span className="truncate">{project}</span>
+                </Field>
+              ) : null}
+              {!isDispatcher && branch ? (
+                <Field label="Branch">
+                  <span title={branch} className="truncate font-mono text-[12px]">
+                    {branch}
+                  </span>
+                </Field>
+              ) : null}
+              {thread ? (
+                <Field label="Agent">
+                  <ProviderIcon
+                    providerKind="agent"
+                    provider={provider ?? { id: thread.providerId }}
+                    aria-hidden
+                    className="size-3.5 shrink-0"
+                  />
+                  <span className="truncate">{provider?.displayName ?? thread.providerId}</span>
+                </Field>
+              ) : null}
+              {thread ? (
+                <Field label="Started">
+                  <span title={new Date(thread.createdAt).toLocaleString()} className="truncate">
+                    {relativeTime(thread.createdAt, now) === "now"
+                      ? "just now"
+                      : `${relativeTime(thread.createdAt, now)} ago`}
+                  </span>
+                </Field>
+              ) : null}
+              {thread?.parentThreadId ? (
+                <Field label="Parent">
+                  <FieldLink onClick={() => onOpen(thread.parentThreadId!)} title="Open the parent thread">
+                    <span className="truncate">
+                      <ThreadTitle threadId={thread.parentThreadId} />
+                    </span>
+                  </FieldLink>
+                </Field>
+              ) : null}
+              {dispatchedBy ? (
+                <Field label="Routed by">
+                  <FieldLink onClick={() => onOpen(dispatchedBy)} title="Open the dispatcher that routed this">
+                    <span className="truncate">Dispatcher</span>
+                  </FieldLink>
+                </Field>
+              ) : null}
+            </dl>
+            {prs.length > 0 ? <PullRequestList prs={prs} /> : null}
+          </div>
+        </div>
       </header>
       <div className="flex min-h-0 flex-1">
         <div className="min-w-0 flex-1">
