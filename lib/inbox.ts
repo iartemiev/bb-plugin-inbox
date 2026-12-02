@@ -11,8 +11,11 @@
 // - "Needs you": the root waits on a question or approval, or nothing in its
 //   tree is running and you haven't closed it out. Looking at it doesn't
 //   change that; only acting on it does.
-// - "Done": you marked it done (and nothing new has happened since), or every
-//   PR it opened merged or closed.
+// - "Done": you marked it done, or every PR it opened merged or closed, and
+//   there's no unread reply since. A new reply always brings it back to Needs
+//   you, so a settled PR or an old "done" can't hide a new question.
+//   Sub-threads' blockers stay with their parent: it handles them and tells
+//   you if it needs you.
 //
 // - "Archived": archived roots (dispatchers end up here once they hand off).
 //   Loaded a page at a time; the section starts collapsed.
@@ -144,9 +147,12 @@ export function buildInbox(
     };
 
     // Marked done, and nothing new has come in since.
-    const markedDone = (done[thread.id] ?? 0) >= thread.latestAttentionAt;
+    // An unread reply is new since you last looked, whatever closed the item
+    // before (bb doesn't always count turns a sub-thread started as attention).
+    const fresh = thread.isUnread;
+    const markedDone = !fresh && (done[thread.id] ?? 0) >= thread.latestAttentionAt;
     // Every PR it opened is merged or closed: nothing left to review.
-    const prFinished = prs.length > 0 && prs.every(isSettled);
+    const prFinished = !fresh && prs.length > 0 && prs.every(isSettled);
 
     let group: Group;
     let reason: Reason;

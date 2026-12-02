@@ -5,6 +5,7 @@ import {
   experimental_useSidebarThreads as useSidebarThreads,
   useRealtime,
   useRpc,
+  useSdk,
 } from "@get-bb/plugin-sdk/app";
 import { PRS_CHANGED, ROUTES_CHANGED, type DoneMap, type Route, type ThreadPullRequest, type rpcContract } from "./contract";
 import { buildInbox, buildLineage, treePullRequests, type InboxItem } from "./inbox";
@@ -13,6 +14,7 @@ import { usePullRequests } from "./pull-requests";
 /** The plugin's own state: dispatcher hand-offs and what you've marked done. */
 function useWorkflowState() {
   const rpc = useRpc<typeof rpcContract>();
+  const sdk = useSdk();
   const [state, setState] = useState<{
     routes: readonly Route[];
     done: DoneMap;
@@ -33,9 +35,11 @@ function useWorkflowState() {
         else delete next[threadId];
         return { ...s, done: next };
       });
+      // Done means you've seen it: mark it read, or its unread reply would reopen it at once.
+      if (done) void sdk.threads.markRead({ threadId }).catch(() => {});
       await rpc.call("setDone", { threadId, done });
     },
-    [rpc],
+    [rpc, sdk],
   );
   const dispatch = useCallback(async (text: string) => (await rpc.call("dispatch", { text })).threadId, [rpc]);
   return { ...state, setDone, dispatch };
