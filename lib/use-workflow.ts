@@ -8,7 +8,7 @@ import {
   useSdk,
 } from "@get-bb/plugin-sdk/app";
 import { PRS_CHANGED, ROUTES_CHANGED, type DoneMap, type Route, type ThreadPullRequest, type rpcContract } from "./contract";
-import { buildInbox, buildLineage, treePullRequests, type InboxItem } from "./inbox";
+import { buildInbox, buildLineage, treePullRequests, type Group, type InboxItem } from "./inbox";
 import { usePullRequests } from "./pull-requests";
 
 /** The plugin's own state: dispatcher hand-offs and what you've marked done. */
@@ -211,4 +211,56 @@ export function usePersistentState<T>(key: string, initial: T): [T, (value: T | 
 /** Keyboard shortcuts shouldn't fire while you type. */
 export function isTyping(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && !!target.closest("input, textarea, select, [contenteditable='true'], [contenteditable='']");
+}
+
+/** Section order below the Dispatching strip, as the inbox draws them. */
+const SECTION_ORDER: readonly Group[] = ["needs-you", "in-progress", "done", "archived"];
+
+/**
+ * The inbox list's own state: search, project filter and collapsed sections
+ * (remembered), and the items they leave, in on-screen order for J/K. The page
+ * and the sidebar inbox each hold one.
+ */
+export function useInboxList(items: readonly InboxItem[], projectName: ReadonlyMap<string, string>) {
+  const [storedCollapsed, setCollapsedGroups] = usePersistentState<Group[]>("collapsed-groups", []);
+  // Archived starts collapsed, so it has its own flag (opening it is the exception).
+  const [archivedOpen, setArchivedOpen] = usePersistentState("archived-open", false);
+  const collapsedGroups = useMemo(
+    () => (archivedOpen ? storedCollapsed : [...storedCollapsed, "archived" as const]),
+    [storedCollapsed, archivedOpen],
+  );
+  const [projectFilter, setProjectFilter] = usePersistentState<string | null>("project-filter", null);
+  const [query, setQuery] = useState("");
+
+  // A remembered filter for a project that no longer has items shouldn't hide everything.
+  const activeProject = projectFilter && items.some((i) => i.thread.projectId === projectFilter) ? projectFilter : null;
+  const visible = useMemo(() => {
+    const scoped = activeProject ? items.filter((i) => i.thread.projectId === activeProject) : items;
+    const q = query.trim().toLowerCase();
+    if (!q) return scoped;
+    const terms = q.split(/\s+/);
+    return scoped.filter((item) => {
+      const text = searchText(item, projectName);
+      return terms.every((t) => text.includes(t));
+    });
+  }, [items, query, projectName, activeProject]);
+
+  // Keyboard order follows what's on screen: section order, collapsed sections skipped.
+  const ordered = useMemo(() => {
+    const searching = query.trim().length > 0;
+    const dispatching = visible.filter((i) => i.group === "dispatching");
+    return dispatching.concat(
+      SECTION_ORDER.flatMap((g) => (!searching && collapsedGroups.includes(g) ? [] : visible.filter((i) => i.group === g))),
+    );
+  }, [visible, collapsedGroups, query]);
+
+  const toggleGroup = useCallback(
+    (group: Group) =>
+      group === "archived"
+        ? setArchivedOpen((open) => !open)
+        : setCollapsedGroups((prev) => (prev.includes(group) ? prev.filter((g) => g !== group) : [...prev, group])),
+    [setCollapsedGroups, setArchivedOpen],
+  );
+
+  return { query, setQuery, activeProject, setProjectFilter, collapsedGroups, toggleGroup, visible, ordered };
 }

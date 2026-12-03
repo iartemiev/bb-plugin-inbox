@@ -22,9 +22,11 @@ import { DispatcherSettings } from "@/components/workflow/settings";
 import { ThreadPanel } from "@/components/workflow/thread-panel";
 import { THREADS_TAB } from "@/lib/panel";
 import type { Group, InboxItem } from "@/lib/inbox";
-import { isTyping, searchText, useInbox, useNow, usePersistentState } from "@/lib/use-workflow";
+import { isTyping, useInbox, useInboxList, useNow, usePersistentState } from "@/lib/use-workflow";
 import { ComposeView } from "@/components/workflow/compose";
 import { Detail } from "@/components/workflow/detail";
+import { SidebarInbox } from "@/components/workflow/sidebar-inbox";
+import { sidebarInbox, useSidebarInbox } from "@/lib/sidebar-inbox";
 import { GROUPS, InboxPane } from "@/components/workflow/inbox";
 
 const PANEL_PATH = "workflow";
@@ -32,6 +34,12 @@ const PANEL_PATH = "workflow";
 const COMPOSE = "new";
 /** On phones, the inbox list is its own screen. */
 const LIST = "inbox";
+
+/** The thread a sub-path shows, or "" for New task and the phone inbox. */
+function viewIdFrom(subPath: string | undefined): string {
+  const id = subPath ? decodeURIComponent(subPath.split("/")[0] ?? "") : "";
+  return id === COMPOSE || id === LIST ? "" : id;
+}
 
 const INBOX_WIDTH = { min: 300, default: 400, max: 720 };
 
@@ -104,41 +112,22 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
     useInbox();
 
   const [inboxWidth, setInboxWidth] = usePersistentState("inbox-width", INBOX_WIDTH.default);
-  const [inboxOpen, setInboxOpen] = usePersistentState("inbox-open", true);
-  const [storedCollapsed, setCollapsedGroups] = usePersistentState<Group[]>("collapsed-groups", []);
-  // Archived starts collapsed, so it has its own flag (opening it is the exception).
-  const [archivedOpen, setArchivedOpen] = usePersistentState("archived-open", false);
-  const collapsedGroups = useMemo(
-    () => (archivedOpen ? storedCollapsed : [...storedCollapsed, "archived" as const]),
-    [storedCollapsed, archivedOpen],
-  );
-  const [projectFilter, setProjectFilter] = usePersistentState<string | null>("project-filter", null);
-  const [query, setQuery] = useState("");
+  const [inboxOpenSetting, setInboxOpen] = usePersistentState("inbox-open", true);
+  // While the sidebar inbox is on screen, it is the inbox: no second column here.
+  const sidebarInboxShown = useSidebarInbox().mounted > 0;
+  const inboxOpen = inboxOpenSetting && !sidebarInboxShown;
+  // Search, project filter and collapsed sections, shared with the sidebar inbox.
+  const { query, setQuery, activeProject, setProjectFilter, collapsedGroups, toggleGroup, visible, ordered } =
+    useInboxList(items, projectName);
   const [composeFocus, setComposeFocus] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  // A remembered filter for a project that no longer has items shouldn't hide everything.
-  const activeProject = projectFilter && items.some((i) => i.thread.projectId === projectFilter) ? projectFilter : null;
-  const visible = useMemo(() => {
-    const scoped = activeProject ? items.filter((i) => i.thread.projectId === activeProject) : items;
-    const q = query.trim().toLowerCase();
-    if (!q) return scoped;
-    const terms = q.split(/\s+/);
-    return scoped.filter((item) => {
-      const text = searchText(item, projectName);
-      return terms.every((t) => text.includes(t));
-    });
-  }, [items, query, projectName, activeProject]);
-
-  // Keyboard order follows what's on screen: section order, collapsed sections skipped.
-  const ordered = useMemo(() => {
-    const searching = query.trim().length > 0;
-    const dispatching = visible.filter((i) => i.group === "dispatching");
-    return dispatching.concat(GROUPS.flatMap((g) =>
-      !searching && collapsedGroups.includes(g.id) ? [] : visible.filter((i) => i.group === g.id),
-    ));
-  }, [visible, collapsedGroups, query]);
+  // Tell the sidebar inbox what's open here, so it can highlight it.
+  useEffect(() => {
+    sidebarInbox.setView(viewIdFrom(subPath));
+    return () => sidebarInbox.setView("");
+  }, [subPath]);
 
   // Selection lives in the URL (…/workflow/<threadId>); …/workflow/new is the compose view.
   const urlId = subPath ? decodeURIComponent(subPath.split("/")[0] ?? "") : "";
@@ -192,13 +181,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
     [items, selected, select, compose, setDone, compact, toList],
   );
 
-  const toggleGroup = useCallback(
-    (group: Group) =>
-      group === "archived"
-        ? setArchivedOpen((open) => !open)
-        : setCollapsedGroups((prev) => (prev.includes(group) ? prev.filter((g) => g !== group) : [...prev, group])),
-    [setCollapsedGroups, setArchivedOpen],
-  );
+
 
   // Step through the inbox in on-screen order. From the keyboard inside the
   // list, focus follows; from the ⌘⌥J/K commands, focus stays where it was
@@ -364,7 +347,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
             projectName={projectName}
             pullRequestsOf={pullRequestsOf}
             dispatcherLabel={dispatcherLabel}
-            inboxHidden={!inboxOpen}
+            inboxHidden={!inboxOpen && !sidebarInboxShown}
             onShowInbox={() => setInboxOpen(true)}
             onSetDone={(item, done) => void markDone(item, done)}
             onOpen={select}
@@ -372,7 +355,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
           />
         ) : (
           <div className="relative h-full">
-            {!inboxOpen ? (
+            {!inboxOpen && !sidebarInboxShown ? (
               <button
                 type="button"
                 onClick={() => setInboxOpen(true)}
@@ -400,6 +383,15 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
 
 export default definePluginApp((app) => {
   app.slots.navPanel({ id: "workflow", title: "Workflow", icon: "ListTodo", path: PANEL_PATH, component: WorkflowPage });
+  // Experiment: the inbox as bb's sidebar thread list. bb uses it in place of
+  // its own list while this plugin is enabled; switch back under Settings →
+  // Appearance → Sidebar, or delete this registration.
+  app.slots.experimental_threadList({
+    id: "inbox",
+    title: "Workflow inbox",
+    description: "Your Workflow inbox in place of the thread list: what needs you, what's running, what's done.",
+    component: SidebarInbox,
+  });
   app.slots.settingsSection({
     id: "dispatcher",
     title: "Dispatcher",

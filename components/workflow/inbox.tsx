@@ -425,6 +425,10 @@ export const InboxPane = forwardRef<
     composing: boolean;
     /** Hide the inbox; absent on phones, where it's its own screen. */
     onCollapse?: () => void;
+    /** Narrow placement (bb's sidebar): an icon-only New task. */
+    narrow?: boolean;
+    /** Extra controls at the end of the header. */
+    headerActions?: ReactNode;
     loading: boolean;
     /** More archived threads to load, or null when all are here. */
     archivedMore: { loading: boolean; load: () => void } | null;
@@ -450,7 +454,7 @@ export const InboxPane = forwardRef<
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex items-center gap-2 px-4 pb-2.5 pt-3.5">
+      <header className={cn("flex items-center gap-2 px-4 pb-2.5 pt-3.5", props.narrow && "px-3 pt-1.5")}>
         <h1 className="text-[15px] font-semibold">Inbox</h1>
         {needs > 0 ? (
           <span
@@ -461,15 +465,28 @@ export const InboxPane = forwardRef<
           </span>
         ) : null}
         <div className="ml-auto flex items-center gap-1">
-          <Button
-            variant={props.composing ? "secondary" : "ghost"}
-            size="sm"
-            onClick={props.onCompose}
-            className="gap-1.5"
-          >
-            <Icon name="Plus" />
-            New task
-          </Button>
+          {props.narrow ? (
+            <Button
+              variant={props.composing ? "secondary" : "ghost"}
+              size="sm"
+              onClick={props.onCompose}
+              aria-label="New task"
+              className="w-8 px-0"
+            >
+              <Icon name="Plus" />
+            </Button>
+          ) : (
+            <Button
+              variant={props.composing ? "secondary" : "ghost"}
+              size="sm"
+              onClick={props.onCompose}
+              className="gap-1.5"
+            >
+              <Icon name="Plus" />
+              New task
+            </Button>
+          )}
+          {props.headerActions}
           {props.onCollapse ? (
             <Button variant="ghost" size="sm" onClick={props.onCollapse} aria-label="Hide inbox" className="w-8 px-0">
               <Icon name="PanelLeft" />

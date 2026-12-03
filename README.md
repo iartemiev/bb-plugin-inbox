@@ -31,6 +31,13 @@ Product notes are in [PRODUCT.md](PRODUCT.md); early mockups are in
   fold under "Details", archive and Mark done are in the long-press menu, and
   the hover-only controls (PR card, row Archive button) are left out.
 
+- **Sidebar inbox (experiment)**: the inbox can stand in for bb's sidebar
+  thread list, so it stays beside any page. Rows open in Workflow, or in bb's
+  own thread view (toggle in its header); the Workflow page drops its own
+  inbox column while it's showing. Turn it on or off under Settings →
+  Appearance → Sidebar, or with
+  `bb settings ui set sidebar.threadListProvider '"workflow/inbox"'`.
+
 ## Install
 
 ```sh
