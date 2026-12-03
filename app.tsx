@@ -13,6 +13,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { definePluginApp, useBbNavigate, type PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
 import { cn } from "@/lib/utils";
+import { useIsCompactViewport } from "@/components/ui/hooks/use-compact-viewport";
+import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
 import { registerWorkflowCommands, useWorkflowCommands } from "@/lib/commands";
 import { registerWorkflowIcons } from "@/lib/icons";
 import { DispatcherSettings } from "@/components/workflow/settings";
@@ -27,6 +30,8 @@ import { GROUPS, InboxPane } from "@/components/workflow/inbox";
 const PANEL_PATH = "workflow";
 /** The compose view's own sub-path, so the bare root can mean "restore". */
 const COMPOSE = "new";
+/** On phones, the inbox list is its own screen. */
+const LIST = "inbox";
 
 const INBOX_WIDTH = { min: 300, default: 400, max: 720 };
 
@@ -93,6 +98,8 @@ function ThreadsTab({ subPath }: PluginNavPanelProps) {
 function WorkflowPage({ subPath }: PluginNavPanelProps) {
   const navigate = useBbNavigate();
   const now = useNow();
+  // Phones get one screen at a time: the inbox, a thread, or New task.
+  const compact = useIsCompactViewport();
   const { items, routes, threadById, lineage, archivedMore, pullRequestsOf, setDone, dispatch, dispatcherLabel, projectName, loading } =
     useInbox();
 
@@ -135,7 +142,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
 
   // Selection lives in the URL (…/workflow/<threadId>); …/workflow/new is the compose view.
   const urlId = subPath ? decodeURIComponent(subPath.split("/")[0] ?? "") : "";
-  const viewId = urlId === COMPOSE ? "" : urlId;
+  const viewId = urlId === COMPOSE || urlId === LIST ? "" : urlId;
   // Any thread can be open: an inbox item, one of its sub-threads, or a
   // dispatcher. `selected` is the inbox item it belongs to, which the inbox
   // highlights; an archived one shows without opening the Archived section.
@@ -156,20 +163,24 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
     navigate.toPluginPanel(PANEL_PATH, { subPath: COMPOSE });
     setComposeFocus((n) => n + 1);
   }, [navigate]);
+  const toList = useCallback(() => navigate.toPluginPanel(PANEL_PATH, { subPath: LIST }), [navigate]);
 
   // bb opens the panel at its bare root when you come back from another rail
   // item. Treat that as "where was I?" and restore the last view, replacing
   // the entry. An explicit New task lives at …/workflow/new, so it sticks.
   const [lastOpen, setLastOpen] = usePersistentState<string>("last-open", COMPOSE);
+  // On a phone, start from the inbox instead.
   useEffect(() => {
+    if (urlId === LIST) return;
     if (urlId) setLastOpen(urlId);
-    else select(lastOpen, { replace: true });
+    else select(compact ? LIST : lastOpen, { replace: true });
   }, [urlId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Marking done moves on to the next thing that needs you, like an email inbox.
   const markDone = useCallback(
     async (item: InboxItem, done: boolean) => {
-      if (done && item.thread.id === selected?.thread.id) {
+      if (done && item.thread.id === selected?.thread.id && compact) toList();
+      else if (done && item.thread.id === selected?.thread.id) {
         const queue = items.filter((i) => i.group === "needs-you");
         const at = queue.findIndex((i) => i.thread.id === item.thread.id);
         const next = queue[at + 1] ?? queue[at - 1];
@@ -178,7 +189,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
       }
       await setDone(item.thread.id, done);
     },
-    [items, selected, select, compose, setDone],
+    [items, selected, select, compose, setDone, compact, toList],
   );
 
   const toggleGroup = useCallback(
@@ -233,6 +244,78 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
     else return;
     event.preventDefault();
   };
+
+  if (compact) {
+    const showList = urlId === LIST || !urlId;
+    return (
+      <div className="h-full min-h-0 bg-[var(--surface-recessed-soft-solid)]">
+        {showList ? (
+          <InboxPane
+            ref={listRef}
+            items={visible}
+            allItems={items}
+            projectFilter={activeProject}
+            onProjectFilterChange={setProjectFilter}
+            query={query}
+            onQueryChange={setQuery}
+            searchRef={searchRef}
+            selectedId={null}
+            projectName={projectName}
+            now={now}
+            collapsedGroups={collapsedGroups}
+            onToggleGroup={toggleGroup}
+            onSelect={select}
+            onSetDone={markDone}
+            onCompose={compose}
+            composing={false}
+            loading={loading}
+            archivedMore={archivedMore}
+          />
+        ) : viewId ? (
+          <div className="h-full bg-background">
+            <Detail
+              key={viewId}
+              threadId={viewId}
+              item={selected}
+              threadById={threadById}
+              lineage={lineage}
+              routes={routes}
+              projectName={projectName}
+              pullRequestsOf={pullRequestsOf}
+              dispatcherLabel={dispatcherLabel}
+              inboxHidden={false}
+              onShowInbox={toList}
+              onSetDone={(item, done) => void markDone(item, done)}
+              onOpen={select}
+              onClose={toList}
+              onBack={toList}
+            />
+          </div>
+        ) : (
+          <div className="flex h-full flex-col bg-background">
+            <div className="px-3 pt-2">
+              <Button variant="ghost" size="sm" onClick={toList} className="h-9 gap-1 px-2">
+                <Icon name="ChevronLeft" className="size-5" />
+                Inbox
+              </Button>
+            </div>
+            <div className="min-h-0 flex-1">
+              <ComposeView
+                onDispatch={dispatch}
+                projectName={projectName}
+                routes={routes}
+                threadById={threadById}
+                now={now}
+                onOpen={select}
+                focusRequest={composeFocus}
+                dispatcherLabel={dispatcherLabel}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full min-h-0" onKeyDown={onKeyDown}>

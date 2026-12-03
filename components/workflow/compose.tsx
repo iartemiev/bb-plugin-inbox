@@ -287,7 +287,7 @@ export function ComposeView({
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-2xl px-8 pb-16 pt-[14vh]">
+      <div className="mx-auto w-full max-w-2xl px-8 pb-16 pt-[14vh] max-md:px-4 max-md:pt-4">
         <h2 className="text-2xl font-semibold tracking-tight text-foreground">What needs doing?</h2>
         <p className="mt-2 max-w-[56ch] text-sm leading-6 text-muted-foreground">
           Describe it the way you would to a teammate. A dispatcher finds the right project and model, then starts
@@ -326,7 +326,7 @@ export function ComposeView({
               <span className="flex items-center gap-1.5 pl-1 text-xs text-muted-foreground">
                 <Icon name="workflow/send" className="size-3.5" />
                 Dispatcher
-                {dispatcherLabel ? <span className="opacity-80">{dispatcherLabel}</span> : null}
+                {dispatcherLabel ? <span className="opacity-80 max-sm:hidden">{dispatcherLabel}</span> : null}
               </span>
               <span className="ml-auto hidden text-xs text-muted-foreground sm:inline">
                 <kbd className="font-sans">↵</kbd> to send<span className="ml-3" /><kbd className="font-sans">⇧↵</kbd> new line

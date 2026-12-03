@@ -126,6 +126,7 @@ export function Detail({
   onSetDone,
   onOpen,
   onClose,
+  onBack,
   dispatcherLabel,
 }: {
   /** The thread on screen: an inbox item, one of its sub-threads, or a dispatcher. */
@@ -146,10 +147,13 @@ export function Detail({
   onOpen: (threadId: string) => void;
   /** Close the thread and go back to the compose view. */
   onClose: () => void;
+  /** On phones: back to the inbox list. Switches to the compact header. */
+  onBack?: () => void;
 }) {
   const navigate = useBbNavigate();
   const sdk = useSdk();
   const threadsTab = useThreadsTab();
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const { providers } = useProviders();
   const now = useNow();
   const thread = threadById.get(threadId);
@@ -176,6 +180,166 @@ export function Detail({
   const provider = thread ? providers.find((p) => p.id === thread.providerId) : undefined;
   const branch = thread?.environment?.branchName;
   const project = thread ? projectName.get(thread.projectId) : undefined;
+
+  // What the thread is: details on the left, PRs beside them; stacked when the column is narrow.
+  const details = (
+    <>
+      <div className="@container mt-4">
+        <div className="flex flex-col gap-4 @2xl:flex-row @2xl:items-start @2xl:gap-10">
+          <dl className="grid w-full max-w-[24rem] shrink-0 grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-[13px] leading-5 @2xl:w-[22rem]">
+            {isDispatcher ? (
+              <Field label="Role">
+                <Icon name="workflow/send" className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="truncate">
+                  Dispatcher
+                  {dispatcherLabel ? <span className="truncate text-muted-foreground">{dispatcherLabel}</span> : null}
+                </span>
+              </Field>
+            ) : null}
+            {!isDispatcher && project ? (
+              <Field label="Project">
+                <span className="truncate">{project}</span>
+              </Field>
+            ) : null}
+            {!isDispatcher && branch ? (
+              <Field label="Branch">
+                <span title={branch} className="truncate font-mono text-[12px]">
+                  {branch}
+                </span>
+              </Field>
+            ) : null}
+            {thread ? (
+              <Field label="Agent">
+                <ProviderIcon
+                  providerKind="agent"
+                  provider={provider ?? { id: thread.providerId }}
+                  aria-hidden
+                  className="size-3.5 shrink-0"
+                />
+                <span className="truncate">{provider?.displayName ?? thread.providerId}</span>
+              </Field>
+            ) : null}
+            {thread ? (
+              <Field label="Started">
+                <span title={new Date(thread.createdAt).toLocaleString()} className="truncate">
+                  {relativeTime(thread.createdAt, now) === "now"
+                    ? "just now"
+                    : `${relativeTime(thread.createdAt, now)} ago`}
+                </span>
+              </Field>
+            ) : null}
+            {thread?.parentThreadId ? (
+              <Field label="Parent">
+                <FieldLink onClick={() => onOpen(thread.parentThreadId!)} title="Open the parent thread">
+                  <span className="truncate">
+                    <ThreadTitle threadId={thread.parentThreadId} />
+                  </span>
+                </FieldLink>
+              </Field>
+            ) : null}
+            {dispatchedBy ? (
+              <Field label="Routed by">
+                <FieldLink onClick={() => onOpen(dispatchedBy)} title="Open the dispatcher that routed this">
+                  <span className="truncate">Dispatcher</span>
+                </FieldLink>
+              </Field>
+            ) : null}
+          </dl>
+          {prs.length > 0 ? <PullRequestList prs={prs} /> : null}
+        </div>
+      </div>
+    </>
+  );
+
+  const primaryAction =
+    isRoot && item?.group === "needs-you" ? (
+      <Button size="sm" onClick={() => onSetDone(item, true)} className="gap-1.5">
+        <Icon name="Check" />
+        Mark done
+      </Button>
+    ) : isRoot && item?.group === "done" && archive ? (
+      <Button size="sm" onClick={() => void archive.run()} className="gap-1.5">
+        <Icon name="Archive" />
+        Archive
+      </Button>
+    ) : null;
+
+  const chat = (
+    <div className="flex min-h-0 flex-1">
+      <div className="min-w-0 flex-1">
+        {/* bb's thread page centers its composer at reading width; an embedded
+            chat doesn't, so match it here. */}
+        <ThreadChat
+          key={threadId}
+          threadId={threadId}
+          variant="full"
+          className="[&_[data-app-composer]]:mx-auto [&_[data-app-composer]]:max-w-[728px]"
+        />
+      </div>
+    </div>
+  );
+
+  // Phones: Back to the inbox, the title, one main action, and the details
+  // folded away so the chat keeps the screen.
+  if (onBack) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <header className="border-b border-[var(--border-seam)] px-3 pb-2.5 pt-2">
+          <div className="flex items-start gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onBack}
+              aria-label="Back to inbox"
+              className="mt-0.5 size-9 shrink-0 px-0"
+            >
+              <Icon name="ChevronLeft" className="size-5" />
+            </Button>
+            <h2 className="line-clamp-2 min-w-0 flex-1 break-words py-1.5 text-base font-semibold leading-6 tracking-tight [&_*]:whitespace-normal">
+              <ThreadTitle threadId={threadId} />
+            </h2>
+            {thread ? (
+              <ThreadActionsMenu
+                thread={actionTarget(thread)}
+                align="end"
+                trigger={(props) => (
+                  <Button
+                    {...props}
+                    variant="ghost"
+                    size="sm"
+                    aria-label="Thread actions"
+                    className="mt-0.5 size-9 shrink-0 px-0"
+                  >
+                    <Icon name="MoreHorizontal" className="size-5" />
+                  </Button>
+                )}
+              />
+            ) : null}
+          </div>
+          <div className="mt-1 flex items-center gap-2 pl-10">
+            {status ? (
+              <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[13px] font-medium text-foreground">
+                <span className={cn("size-2 rounded-full", status.dot)} />
+                {status.label}
+              </span>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setDetailsOpen((v) => !v)}
+              aria-expanded={detailsOpen}
+              className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md px-2 text-[13px] text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              Details
+              <Icon name={detailsOpen ? "ChevronUp" : "ChevronDown"} className="size-4" />
+            </button>
+            <span className="ml-auto">{primaryAction}</span>
+          </div>
+          {detailsOpen ? <div className="pl-2 pb-1">{details}</div> : null}
+        </header>
+        {chat}
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -266,82 +430,9 @@ export function Detail({
           </div>
         </div>
 
-        {/* Details on the left, PRs beside them; stacked when the column is narrow. */}
-        <div className="@container mt-4">
-          <div className="flex flex-col gap-4 @2xl:flex-row @2xl:items-start @2xl:gap-10">
-            <dl className="grid w-full max-w-[24rem] shrink-0 grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-[13px] leading-5 @2xl:w-[22rem]">
-              {isDispatcher ? (
-                <Field label="Role">
-                  <Icon name="workflow/send" className="size-3.5 shrink-0 text-muted-foreground" />
-                  <span className="truncate">Dispatcher
-                  {dispatcherLabel ? <span className="truncate text-muted-foreground">{dispatcherLabel}</span> : null}</span>
-                </Field>
-              ) : null}
-              {!isDispatcher && project ? (
-                <Field label="Project">
-                  <span className="truncate">{project}</span>
-                </Field>
-              ) : null}
-              {!isDispatcher && branch ? (
-                <Field label="Branch">
-                  <span title={branch} className="truncate font-mono text-[12px]">
-                    {branch}
-                  </span>
-                </Field>
-              ) : null}
-              {thread ? (
-                <Field label="Agent">
-                  <ProviderIcon
-                    providerKind="agent"
-                    provider={provider ?? { id: thread.providerId }}
-                    aria-hidden
-                    className="size-3.5 shrink-0"
-                  />
-                  <span className="truncate">{provider?.displayName ?? thread.providerId}</span>
-                </Field>
-              ) : null}
-              {thread ? (
-                <Field label="Started">
-                  <span title={new Date(thread.createdAt).toLocaleString()} className="truncate">
-                    {relativeTime(thread.createdAt, now) === "now"
-                      ? "just now"
-                      : `${relativeTime(thread.createdAt, now)} ago`}
-                  </span>
-                </Field>
-              ) : null}
-              {thread?.parentThreadId ? (
-                <Field label="Parent">
-                  <FieldLink onClick={() => onOpen(thread.parentThreadId!)} title="Open the parent thread">
-                    <span className="truncate">
-                      <ThreadTitle threadId={thread.parentThreadId} />
-                    </span>
-                  </FieldLink>
-                </Field>
-              ) : null}
-              {dispatchedBy ? (
-                <Field label="Routed by">
-                  <FieldLink onClick={() => onOpen(dispatchedBy)} title="Open the dispatcher that routed this">
-                    <span className="truncate">Dispatcher</span>
-                  </FieldLink>
-                </Field>
-              ) : null}
-            </dl>
-            {prs.length > 0 ? <PullRequestList prs={prs} /> : null}
-          </div>
-        </div>
+        {details}
       </header>
-      <div className="flex min-h-0 flex-1">
-        <div className="min-w-0 flex-1">
-          {/* bb's thread page centers its composer at reading width; an embedded
-              chat doesn't, so match it here. */}
-          <ThreadChat
-            key={threadId}
-            threadId={threadId}
-            variant="full"
-            className="[&_[data-app-composer]]:mx-auto [&_[data-app-composer]]:max-w-[728px]"
-          />
-        </div>
-      </div>
+      {chat}
     </div>
   );
 }

@@ -26,6 +26,11 @@ A bb plugin page for delegating work and keeping track of it.
 Product notes are in [PRODUCT.md](PRODUCT.md); early mockups are in
 [docs/mockups](docs/mockups).
 
+- **On a phone** (narrower than 768px): one screen at a time. The inbox, a
+  thread or New task, each with Back to the inbox. A thread's details and PRs
+  fold under "Details", archive and Mark done are in the long-press menu, and
+  the hover-only controls (PR card, row Archive button) are left out.
+
 ## Install
 
 ```sh

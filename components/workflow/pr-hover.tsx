@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
+import { usePointerCoarse } from "@/components/ui/hooks/use-pointer-coarse";
 import type { PullRequest } from "@/lib/pull-requests";
 import { prState, PrStateIcon } from "./inbox";
 
@@ -18,6 +19,8 @@ const GAP = 6;
 const repoOf = (url: string) => url.match(/github\.com\/([\w.-]+\/[\w.-]+)\/pull\//)?.[1] ?? "";
 
 export function PrHoverCard({ prs, children }: { prs: readonly PullRequest[]; children: ReactNode }) {
+  // Touch screens have no hover, and a tap on the row opens the thread, which lists them.
+  const touch = usePointerCoarse();
   const anchor = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number; above: boolean } | null>(null);
@@ -51,7 +54,7 @@ export function PrHoverCard({ prs, children }: { prs: readonly PullRequest[]; ch
     <span
       ref={anchor}
       className="ml-auto inline-flex shrink-0"
-      onMouseEnter={() => later(true, OPEN_DELAY)}
+      onMouseEnter={() => (touch ? undefined : later(true, OPEN_DELAY))}
       onMouseLeave={() => later(false, CLOSE_DELAY)}
     >
       {children}

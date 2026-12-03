@@ -232,7 +232,7 @@ const InboxRow = memo(function InboxRow({
               <span
                 className={cn(
                   "shrink-0 text-[11px] tabular-nums text-muted-foreground",
-                  archive && "group-focus-within/row:invisible group-hover/row:invisible",
+                  archive && "pointer-fine:group-focus-within/row:invisible pointer-fine:group-hover/row:invisible",
                 )}
               >
                 {relativeTime(item.sortAt, now)}
@@ -266,7 +266,7 @@ const InboxRow = memo(function InboxRow({
           onClick={() => void archive.run()}
           aria-label="Archive"
           title="Archive"
-          className="absolute right-1.5 top-1.5 flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground opacity-0 transition-[opacity,color,background-color] duration-150 hover:bg-state-hover hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring group-hover/row:opacity-100"
+          className="absolute right-1.5 top-1.5 flex size-7 pointer-coarse:hidden cursor-pointer items-center justify-center rounded-md text-muted-foreground opacity-0 transition-[opacity,color,background-color] duration-150 hover:bg-state-hover hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring group-hover/row:opacity-100"
         >
           <Icon name="Archive" className="size-3.5" />
         </button>
@@ -423,7 +423,8 @@ export const InboxPane = forwardRef<
     onSetDone: (item: InboxItem, done: boolean) => void;
     onCompose: () => void;
     composing: boolean;
-    onCollapse: () => void;
+    /** Hide the inbox; absent on phones, where it's its own screen. */
+    onCollapse?: () => void;
     loading: boolean;
     /** More archived threads to load, or null when all are here. */
     archivedMore: { loading: boolean; load: () => void } | null;
@@ -469,9 +470,11 @@ export const InboxPane = forwardRef<
             <Icon name="Plus" />
             New task
           </Button>
-          <Button variant="ghost" size="sm" onClick={props.onCollapse} aria-label="Hide inbox" className="w-8 px-0">
-            <Icon name="PanelLeft" />
-          </Button>
+          {props.onCollapse ? (
+            <Button variant="ghost" size="sm" onClick={props.onCollapse} aria-label="Hide inbox" className="w-8 px-0">
+              <Icon name="PanelLeft" />
+            </Button>
+          ) : null}
         </div>
       </header>
 
