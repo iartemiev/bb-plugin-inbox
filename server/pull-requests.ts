@@ -17,7 +17,9 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 const run = promisify(execFile);
 
 const PR_URL = /https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/g;
-const SCANS_KEY = "pr-scans-v3";
+const SCANS_KEY = "pr-scans-v4";
+/** Commands that open a PR. */
+const OPENS_PR = /\b(?:gh\s+pr\s+create|dev\s+pr\s+open)\b/;
 const PAGE = 100; // bb's limit per request
 /** Don't read more than this many events of one thread in one go. */
 const MAX_PAGES = 300;
@@ -99,12 +101,14 @@ export function createPullRequestTracker(bb: BbPluginApi, onChange: () => void) 
           if (row.type === "client/turn/requested" && (row.data as { initiator?: string }).initiator === "user") {
             lastUserAt = Math.max(lastUserAt ?? 0, row.createdAt);
           }
-          // Only PRs this thread opened: a finished command that ran `gh pr create`.
-          // Links it merely read or mentioned don't count.
+          // Only PRs this thread opened: links printed by a finished command
+          // that opens PRs (`gh pr create`, or a wrapper like `dev pr open`).
+          // Links in the command's own text (a prompt, a heredoc) or that it
+          // merely read don't count.
           if (row.type !== "item/completed") continue;
-          const item = (row.data as { item?: { type?: string; command?: unknown } }).item;
-          if (item?.type !== "commandExecution" || !/\bgh\s+pr\s+create\b/.test(String(item.command ?? ""))) continue;
-          for (const m of JSON.stringify(item).matchAll(PR_URL)) {
+          const item = (row.data as { item?: { type?: string; command?: unknown; aggregatedOutput?: unknown } }).item;
+          if (item?.type !== "commandExecution" || !OPENS_PR.test(String(item.command ?? ""))) continue;
+          for (const m of String(item.aggregatedOutput ?? "").matchAll(PR_URL)) {
             const rowRepo = `${m[1]}/${m[2]}`.toLowerCase();
             if (repo && rowRepo !== repo) continue;
             urls.add(`https://github.com/${m[1]}/${m[2]}/pull/${m[3]}`);

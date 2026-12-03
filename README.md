@@ -12,7 +12,7 @@ A bb plugin page for delegating work and keeping track of it.
   picks the project, provider and model, and starts the work with
   `bb thread spawn`.
 - **Pull requests**: every PR a thread opened (from its own `gh pr create`
-  runs), not just the one on its current branch, with state read through your
+  or `dev pr open` runs), not just the one on its current branch, with state read through your
   `gh` login. Inbox rows show one PR's number and state, or "N PRs" with a dot
   per PR in its state's color.
 - **Thread view**: bb's own live chat, under a header with status, details
