@@ -319,7 +319,7 @@ export function Detail({
   // Phones: Back to the inbox, the title, one main action, and the details
   // folded away so the chat keeps the screen.
   // Phones: one thin row (back, a status dot, the title on one line, the
-  // thread menu). Tapping the title shows the full title, status and details.
+  // thread menu). Tapping the title shows the full title and the details.
   // Mark done, Archive and Reopen live in the thread menu.
   if (onBack) {
     const stateActions =
@@ -405,17 +405,7 @@ export function Detail({
               />
             ) : null}
           </div>
-          {detailsOpen ? (
-            <div className="px-2.5 pb-2">
-              {status ? (
-                <p className="inline-flex items-center gap-1.5 text-[13px] font-medium text-foreground">
-                  <StatusDot status={status} className="size-2" />
-                  {status.label}
-                </p>
-              ) : null}
-              {details}
-            </div>
-          ) : null}
+          {detailsOpen ? <div className="px-2.5 pb-2">{details}</div> : null}
         </header>
         {chat}
       </div>
