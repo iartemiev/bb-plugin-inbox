@@ -23,19 +23,69 @@ import type { PullRequest } from "@/lib/pull-requests";
 import { relativeTime, useNow } from "@/lib/use-workflow";
 import { actionTarget, prState, PrStateIcon, useArchiveAction } from "./inbox";
 
-const STATUS: Record<Group, { label: string; dot: string }> = {
+const STATUS: Record<Group, { label: string; dot: string; live?: boolean }> = {
   dispatching: {
     label: "Dispatching",
-    dot: "bg-[var(--timeline-accent)] animate-pulse",
+    dot: "bg-[var(--timeline-accent)]",
+    live: true,
   },
   "needs-you": { label: "Needs you", dot: "bg-[var(--attention)]" },
   "in-progress": {
     label: "In progress",
-    dot: "bg-[var(--timeline-accent)] animate-pulse",
+    dot: "bg-[var(--timeline-accent)]",
+    live: true,
   },
   done: { label: "Done", dot: "bg-[var(--success)]" },
   archived: { label: "Archived", dot: "bg-muted-foreground" },
 };
+
+/**
+ * The status dot. Running work gets a heartbeat: the dot breathes while two
+ * soft rings ripple out of it, a beat apart. Still for reduced motion.
+ */
+function StatusDot({
+  status,
+  className,
+}: {
+  status: { label: string; dot: string; live?: boolean };
+  className?: string;
+}) {
+  return (
+    <span title={status.label} className={cn("relative inline-flex shrink-0", className)}>
+      {status.live ? (
+        <>
+          <span
+            aria-hidden
+            className={cn(
+              "absolute inset-0 rounded-full opacity-60 motion-safe:animate-[workflow-ripple_2s_cubic-bezier(0,0,0.2,1)_infinite]",
+              status.dot,
+            )}
+          />
+          <span
+            aria-hidden
+            className={cn(
+              "absolute inset-0 rounded-full opacity-60 motion-safe:animate-[workflow-ripple_2s_cubic-bezier(0,0,0.2,1)_1s_infinite]",
+              status.dot,
+            )}
+          />
+        </>
+      ) : null}
+      <span
+        className={cn(
+          "relative size-full rounded-full",
+          status.dot,
+          status.live && "motion-safe:animate-[workflow-breathe_2s_ease-in-out_infinite]",
+        )}
+      />
+      {status.live ? (
+        <style>{`
+          @keyframes workflow-ripple { 0% { transform: scale(1); opacity: .55 } 80%, 100% { transform: scale(3.2); opacity: 0 } }
+          @keyframes workflow-breathe { 0%, 100% { transform: scale(1) } 50% { transform: scale(1.18) } }
+        `}</style>
+      ) : null}
+    </span>
+  );
+}
 
 /** One labeled fact: a row of the details list, label and value in aligned columns. */
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -251,19 +301,6 @@ export function Detail({
     </>
   );
 
-  const primaryAction =
-    isRoot && item?.group === "needs-you" ? (
-      <Button size="sm" onClick={() => onSetDone(item, true)} className="gap-1.5">
-        <Icon name="Check" />
-        Mark done
-      </Button>
-    ) : isRoot && item?.group === "done" && archive ? (
-      <Button size="sm" onClick={() => void archive.run()} className="gap-1.5">
-        <Icon name="Archive" />
-        Archive
-      </Button>
-    ) : null;
-
   const chat = (
     <div className="flex min-h-0 flex-1">
       <div className="min-w-0 flex-1">
@@ -281,26 +318,78 @@ export function Detail({
 
   // Phones: Back to the inbox, the title, one main action, and the details
   // folded away so the chat keeps the screen.
+  // Phones: one thin row (back, a status dot, the title on one line, the
+  // thread menu). Tapping the title shows the full title, status and details.
+  // Mark done, Archive and Reopen live in the thread menu.
   if (onBack) {
+    const stateActions =
+      isRoot && item?.group === "needs-you"
+        ? [
+            {
+              key: "workflow-done",
+              group: "1_state",
+              action: { label: "Mark done", icon: "Check", run: () => onSetDone(item, true) },
+            },
+          ]
+        : isRoot && item?.group === "done"
+          ? [
+              ...(archive
+                ? [
+                    {
+                      key: "workflow-archive",
+                      group: "1_state",
+                      action: { label: "Archive", icon: "Archive", run: () => void archive.run() },
+                    },
+                  ]
+                : []),
+              {
+                key: "workflow-reopen",
+                group: "1_state",
+                action: { label: "Reopen", icon: "Inbox", run: () => onSetDone(item, false) },
+              },
+            ]
+          : [];
     return (
       <div className="flex h-full min-h-0 flex-col">
-        <header className="border-b border-[var(--border-seam)] px-3 pb-2.5 pt-2">
-          <div className="flex items-start gap-1">
+        <header className="border-b border-[var(--border-seam)] px-1.5 py-1">
+          <div className="flex items-center">
             <Button
               variant="ghost"
               size="sm"
               onClick={onBack}
               aria-label="Back to inbox"
-              className="mt-0.5 size-9 shrink-0 px-0"
+              className="size-9 shrink-0 px-0"
             >
               <Icon name="ChevronLeft" className="size-5" />
             </Button>
-            <h2 className="line-clamp-2 min-w-0 flex-1 break-words py-1.5 text-base font-semibold leading-6 tracking-tight [&_*]:whitespace-normal">
-              <ThreadTitle threadId={threadId} />
-            </h2>
+            <button
+              type="button"
+              onClick={() => setDetailsOpen((v) => !v)}
+              aria-expanded={detailsOpen}
+              aria-label={detailsOpen ? "Hide details" : "Show details"}
+              className="flex min-h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-1 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              {status ? <StatusDot status={status} className="size-2" /> : null}
+              <span
+                className={cn(
+                  "min-w-0 flex-1 text-[15px] font-semibold leading-5 tracking-tight",
+                  detailsOpen ? "break-words py-1.5 [&_*]:whitespace-normal" : "truncate",
+                )}
+              >
+                <ThreadTitle threadId={threadId} />
+              </span>
+              <Icon
+                name="ChevronDown"
+                className={cn(
+                  "size-4 shrink-0 text-muted-foreground transition-transform duration-150",
+                  detailsOpen && "rotate-180",
+                )}
+              />
+            </button>
             {thread ? (
               <ThreadActionsMenu
                 thread={actionTarget(thread)}
+                inline={stateActions}
                 align="end"
                 trigger={(props) => (
                   <Button
@@ -308,7 +397,7 @@ export function Detail({
                     variant="ghost"
                     size="sm"
                     aria-label="Thread actions"
-                    className="mt-0.5 size-9 shrink-0 px-0"
+                    className="size-9 shrink-0 px-0"
                   >
                     <Icon name="MoreHorizontal" className="size-5" />
                   </Button>
@@ -316,25 +405,17 @@ export function Detail({
               />
             ) : null}
           </div>
-          <div className="mt-1 flex items-center gap-2 pl-10">
-            {status ? (
-              <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[13px] font-medium text-foreground">
-                <span className={cn("size-2 rounded-full", status.dot)} />
-                {status.label}
-              </span>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => setDetailsOpen((v) => !v)}
-              aria-expanded={detailsOpen}
-              className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md px-2 text-[13px] text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            >
-              Details
-              <Icon name={detailsOpen ? "ChevronUp" : "ChevronDown"} className="size-4" />
-            </button>
-            <span className="ml-auto">{primaryAction}</span>
-          </div>
-          {detailsOpen ? <div className="pl-2 pb-1">{details}</div> : null}
+          {detailsOpen ? (
+            <div className="px-2.5 pb-2">
+              {status ? (
+                <p className="inline-flex items-center gap-1.5 text-[13px] font-medium text-foreground">
+                  <StatusDot status={status} className="size-2" />
+                  {status.label}
+                </p>
+              ) : null}
+              {details}
+            </div>
+          ) : null}
         </header>
         {chat}
       </div>
@@ -363,7 +444,7 @@ export function Detail({
             </h2>
             {status ? (
               <p className="mt-1 inline-flex items-center gap-1.5 text-[13px] font-medium text-foreground">
-                <span className={cn("size-1.5 rounded-full", status.dot)} />
+                <StatusDot status={status} className="size-1.5" />
                 {status.label}
               </p>
             ) : null}
