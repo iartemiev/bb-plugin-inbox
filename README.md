@@ -33,7 +33,7 @@ Product notes are in [PRODUCT.md](PRODUCT.md); early mockups are in
 
 - **Sidebar inbox (experiment)**: the inbox can stand in for bb's sidebar
   thread list, so it stays beside any page. Rows open in Workflow, or in bb's
-  own thread view (toggle in its header); the Workflow page drops its own
+  own thread view (Settings → Workflow → Sidebar inbox); the page drops its own
   inbox column while it's showing. Turn it on or off under Settings →
   Appearance → Sidebar, or with
   `bb settings ui set sidebar.threadListProvider '"workflow/inbox"'`.

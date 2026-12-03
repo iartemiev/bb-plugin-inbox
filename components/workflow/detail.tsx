@@ -429,15 +429,17 @@ export function Detail({
             </Button>
           ) : null}
           <div className="min-w-[14rem] flex-1">
-            <h2 className="line-clamp-2 break-words text-lg [&_*]:whitespace-normal font-semibold leading-7 tracking-tight">
-              <ThreadTitle threadId={threadId} />
-            </h2>
-            {status ? (
-              <p className="mt-1 inline-flex items-center gap-1.5 text-[13px] font-medium text-foreground">
-                <StatusDot status={status} className="size-1.5" />
-                {status.label}
-              </p>
-            ) : null}
+            <div className="flex items-start gap-2.5">
+              <h2 className="line-clamp-2 min-w-0 break-words text-lg [&_*]:whitespace-normal font-semibold leading-7 tracking-tight">
+                <ThreadTitle threadId={threadId} />
+              </h2>
+              {status ? (
+                <span className="mt-1 inline-flex h-5 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--surface-recessed)] px-2 text-xs font-medium text-foreground">
+                  <StatusDot status={status} className="size-1.5" />
+                  {status.label}
+                </span>
+              ) : null}
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
             {isRoot && item?.group === "needs-you" ? (

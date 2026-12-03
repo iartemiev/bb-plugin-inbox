@@ -2,12 +2,10 @@
 // beside whatever you're looking at. bb shows it in place of its own list
 // while this plugin is enabled; Settings → Appearance → Sidebar switches back.
 //
-// Rows open in the Workflow page by default, or in bb's own thread view (the
-// header toggle). The page drops its own inbox column while this is on screen.
+// Rows open in the Workflow page by default, or in bb's own thread view
+// (Settings → Workflow → Sidebar inbox). The page drops its own inbox column while this is on screen.
 import { useEffect, useRef } from "react";
 import { useBbNavigate, type PluginThreadListProps } from "@get-bb/plugin-sdk/app";
-import { Button } from "@/components/ui/button";
-import { Icon } from "@/components/ui/icon";
 import { sidebarInbox, useSidebarInbox } from "@/lib/sidebar-inbox";
 import { useInbox, useInboxList, useNow } from "@/lib/use-workflow";
 import type { InboxItem } from "@/lib/inbox";
@@ -41,7 +39,6 @@ export function SidebarInbox({ activeThreadId, onNavigate }: PluginThreadListPro
   };
   const markDone = (item: InboxItem, done: boolean) => void setDone(item.thread.id, done);
 
-  const native = openIn === "native";
   return (
     <InboxPane
       items={list.visible}
@@ -63,25 +60,6 @@ export function SidebarInbox({ activeThreadId, onNavigate }: PluginThreadListPro
       loading={loading}
       archivedMore={archivedMore}
       narrow
-      headerActions={
-        <span
-          title={
-            native
-              ? "Threads open in bb's thread view. Click to open them in Workflow."
-              : "Threads open in Workflow. Click to open them in bb's thread view."
-          }
-        >
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => sidebarInbox.setOpenIn(native ? "workflow" : "native")}
-            aria-label={native ? "Threads open in bb's thread view" : "Threads open in Workflow"}
-            className="w-8 px-0"
-          >
-            <Icon name={native ? "MessageSquare" : "ListTodo"} />
-          </Button>
-        </span>
-      }
     />
   );
 }

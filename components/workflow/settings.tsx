@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
+import { sidebarInbox, useSidebarInbox, type OpenIn } from "@/lib/sidebar-inbox";
 import { CONFIG_CHANGED, type DispatcherConfig, type rpcContract } from "@/lib/contract";
 
 function useDispatcherConfig() {
@@ -202,5 +203,39 @@ export function DispatcherSettings() {
       </div>
       {error ? <p className="text-xs text-[var(--destructive-text)]">{error}</p> : null}
     </div>
+  );
+}
+
+const OPEN_IN: ReadonlyArray<{ id: OpenIn; label: string }> = [
+  { id: "workflow", label: "Workflow" },
+  { id: "native", label: "bb thread view" },
+];
+
+/** Settings for the sidebar inbox experiment. Saved on this device. */
+export function SidebarInboxSettings() {
+  const { openIn } = useSidebarInbox();
+  return (
+    <Row
+      title="Open threads in"
+      description="Where a row in the sidebar inbox opens its thread: the Workflow page, with its header and PRs, or bb's own thread view. Saved on this device."
+    >
+      <div role="radiogroup" aria-label="Open threads in" className="flex rounded-lg bg-[var(--surface-recessed)] p-0.5">
+        {OPEN_IN.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            role="radio"
+            aria-checked={openIn === option.id}
+            onClick={() => sidebarInbox.setOpenIn(option.id)}
+            className={cn(
+              "cursor-pointer rounded-md px-3 py-1 text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+              openIn === option.id ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </Row>
   );
 }

@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { registerWorkflowCommands, useWorkflowCommands } from "@/lib/commands";
 import { registerWorkflowIcons } from "@/lib/icons";
-import { DispatcherSettings } from "@/components/workflow/settings";
+import { DispatcherSettings, SidebarInboxSettings } from "@/components/workflow/settings";
 import { ThreadPanel } from "@/components/workflow/thread-panel";
 import { THREADS_TAB } from "@/lib/panel";
 import type { Group, InboxItem } from "@/lib/inbox";
@@ -397,6 +397,12 @@ export default definePluginApp((app) => {
     title: "Dispatcher",
     description: "The agent that routes each new task to the right project and model.",
     component: DispatcherSettings,
+  });
+  app.slots.settingsSection({
+    id: "sidebar-inbox",
+    title: "Sidebar inbox",
+    description: "The inbox in place of bb's sidebar thread list (Settings → Appearance → Sidebar).",
+    component: SidebarInboxSettings,
   });
   // The Threads panel lives in bb's own side panel on this page (resizable,
   // closable, next to bb's other tabs). It reads the open thread from the
