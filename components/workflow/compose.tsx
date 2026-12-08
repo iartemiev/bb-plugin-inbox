@@ -368,9 +368,11 @@ export function ComposeView({
                 <span className="flex min-w-0 items-center gap-0.5">
                   <ProviderModelPicker
                     value={{ ...(override ?? dispatcherModel!), reasoningLevel: override?.reasoningLevel ?? "" }}
-                    onChange={(next) =>
-                      setOverride({ providerId: next.providerId, model: next.model, reasoningLevel: next.reasoningLevel || null })
-                    }
+                    onChange={(next) => {
+                      // The picker also reports its own default once the catalog loads; that isn't a choice.
+                      if (!override && next.providerId === dispatcherModel?.providerId && next.model === dispatcherModel.model) return;
+                      setOverride({ providerId: next.providerId, model: next.model, reasoningLevel: next.reasoningLevel || null });
+                    }}
                   />
                   {override ? (
                     <button
