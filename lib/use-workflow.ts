@@ -7,7 +7,7 @@ import {
   useRpc,
   useSdk,
 } from "@get-bb/plugin-sdk/app";
-import { PRS_CHANGED, ROUTES_CHANGED, type DoneMap, type Route, type ThreadPullRequest, type rpcContract } from "./contract";
+import { PRS_CHANGED, ROUTES_CHANGED, type DispatchInput, type DoneMap, type Route, type ThreadPullRequest, type rpcContract } from "./contract";
 import { buildInbox, buildLineage, treePullRequests, type Group, type InboxItem } from "./inbox";
 import { usePullRequests } from "./pull-requests";
 
@@ -41,7 +41,10 @@ function useWorkflowState() {
     },
     [rpc, sdk],
   );
-  const dispatch = useCallback(async (text: string) => (await rpc.call("dispatch", { text })).threadId, [rpc]);
+  const dispatch = useCallback(
+    async (input: DispatchInput) => (await rpc.call("dispatch", input)).threadId,
+    [rpc],
+  );
   return { ...state, setDone, dispatch };
 }
 
@@ -127,9 +130,14 @@ export function useInbox() {
   const archivedMore = archived?.hasNextPage
     ? { loading: archived.isFetchingNextPage, load: () => void archived.fetchNextPage() }
     : null;
+  const projectOptions = useMemo(
+    () => projects.map((p) => ({ id: p.id, name: p.isPersonal ? "Personal" : p.name })),
+    [projects],
+  );
   return {
     items,
     routes,
+    projectOptions,
     threadById,
     lineage,
     archivedMore,
@@ -137,6 +145,7 @@ export function useInbox() {
     setDone,
     dispatch,
     dispatcherLabel,
+    dispatcherModel: dispatcher,
     projectName,
     loading: status === "loading",
   };

@@ -18,7 +18,7 @@ The Workflow page is the user's home for delegated work. It replaces a single lo
 - Status comes from native bb thread state (pending interactions, unread, running) and from the GitHub PR Status plugin. Roots and sub-agents need no special tools or prompting.
 
 ## Capabilities and Constraints
-- Runs as a bb plugin nav page. It reuses bb-native components (the live thread chat, voice-input textarea, thread status glyphs, titles and actions menu) wherever they exist. The delegate input has no model, project or permission options.
+- Runs as a bb plugin nav page. It reuses bb-native components (the live thread chat, voice-input textarea, thread status glyphs, titles and actions menu) wherever they exist. The delegate input has an optional project (the dispatcher still routes) and an optional model override that skips the dispatcher and starts the thread directly; it has no permission options.
 - Tracks every non-hidden root thread across projects. Sub-threads roll up under their root.
 - "Needs you" means a pending question or approval on a root, a non-draft PR in a root's tree, or a root that finished with an unread reply.
 
