@@ -392,10 +392,7 @@ export function ComposeView({
                   </button>
                 </span>
               )}
-              <span className="ml-auto hidden text-xs text-muted-foreground sm:inline">
-                <kbd className="font-sans">↵</kbd> to send<span className="ml-3" /><kbd className="font-sans">⇧↵</kbd> new line
-              </span>
-              <Button type="submit" size="sm" disabled={!canSend} className="gap-1.5 rounded-lg">
+              <Button type="submit" size="sm" disabled={!canSend} className="ml-auto gap-1.5 rounded-lg">
                 {sending ? "Sending…" : override ? "Start" : "Dispatch"}
                 <Icon name="ArrowUp" />
               </Button>
