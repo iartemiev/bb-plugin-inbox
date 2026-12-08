@@ -363,37 +363,28 @@ export function ComposeView({
                   ))}
                 </select>
               </label>
-              {override ? (
+              {/* Always the real picker, showing the dispatcher's model until you choose one: one click opens it. */}
+              {override || dispatcherModel ? (
                 <span className="flex min-w-0 items-center gap-0.5">
                   <ProviderModelPicker
-                    value={{ ...override, reasoningLevel: override.reasoningLevel ?? "" }}
+                    value={{ ...(override ?? dispatcherModel!), reasoningLevel: override?.reasoningLevel ?? "" }}
                     onChange={(next) =>
                       setOverride({ providerId: next.providerId, model: next.model, reasoningLevel: next.reasoningLevel || null })
                     }
                   />
-                  <button
-                    type="button"
-                    onClick={() => setOverride(null)}
-                    aria-label="Use the dispatcher instead"
-                    title="Use the dispatcher instead"
-                    className="cursor-pointer rounded-sm p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  >
-                    <Icon name="X" className="size-3.5" />
-                  </button>
+                  {override ? (
+                    <button
+                      type="button"
+                      onClick={() => setOverride(null)}
+                      aria-label="Use the dispatcher instead"
+                      title="Use the dispatcher instead"
+                      className="cursor-pointer rounded-sm p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    >
+                      <Icon name="X" className="size-3.5" />
+                    </button>
+                  ) : null}
                 </span>
-              ) : (
-                <button
-                  type="button"
-                  disabled={!dispatcherModel}
-                  onClick={() => dispatcherModel && setOverride({ ...dispatcherModel, reasoningLevel: null })}
-                  title={`Dispatcher${dispatcherLabel ? `: ${dispatcherLabel}` : ""}. Click to skip it and start with a model you choose.`}
-                  className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-xs text-muted-foreground transition-colors duration-150 hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-default"
-                >
-                  <Icon name="workflow/send" className="size-3.5 shrink-0" />
-                  <span className="truncate max-sm:hidden">{dispatcherLabel ?? "Dispatcher"}</span>
-                  <Icon name="ChevronDown" className="size-3.5 shrink-0" />
-                </button>
-              )}
+              ) : null}
               <Button type="submit" size="sm" disabled={!canSend} className="ml-auto shrink-0 gap-1.5 rounded-lg">
                 {sending ? "Sending…" : override ? "Start" : "Dispatch"}
                 <Icon name="ArrowUp" />
