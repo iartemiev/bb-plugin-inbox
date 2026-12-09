@@ -24,8 +24,10 @@ A bb plugin page for delegating work and keeping track of it.
   and a Threads tab in bb's side panel (show or hide it) with the thread's family:
   the dispatcher that routed it, its parents and every sub-thread. Any of them
   opens in place; back and forward work as usual.
-- **Archived**: archived roots, including dispatchers once they hand off, in a
-  section below Done that starts collapsed.
+- **Archived**: archived roots in a section below Done that starts collapsed.
+  A dispatcher is archived once it hands off but also hidden, so it stays out
+  of the Archived section and bb's own archived list; its workers link back to
+  it from their thread view ("Routed by → Dispatcher").
 
 Product notes are in [PRODUCT.md](PRODUCT.md); early mockups are in
 [docs/mockups](docs/mockups).

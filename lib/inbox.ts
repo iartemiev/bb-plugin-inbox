@@ -18,8 +18,9 @@
 //   blockers stay with their parent: it handles them and tells you if it
 //   needs you.
 //
-// - "Archived": archived roots (dispatchers end up here once they hand off).
-//   Loaded a page at a time; the section starts collapsed.
+// - "Archived": archived roots. A dispatcher that handed off is hidden from
+//   here too (its workers link back to it). Loaded a page at a time; the
+//   section starts collapsed.
 //
 // Acting means replying (it goes back to In progress), marking it done, or
 // archiving it.
@@ -118,6 +119,10 @@ export function buildInbox(
     const prs = treePullRequests(tree, sources);
     const pr = prs[0] ?? null;
     if (thread.isArchived) {
+      // A dispatcher that handed off is hidden from the Archived section too:
+      // it would otherwise repeat the work its workers already stand for. The
+      // worker's thread view still links back to it.
+      if (dispatch && dispatch.workerThreadIds.length > 0) continue;
       items.push({
         thread,
         descendants,

@@ -7,9 +7,11 @@
 // only the dispatcher's own instructions below.
 //
 // We link a dispatcher to the threads it starts from its final reply, which
-// names them as @thread:<id> references, then archive it: it's visible while
-// it works (so the inbox can show it) and out of the way once it hands off. The workers themselves get nothing
-// from this plugin; the inbox reads bb's own thread state.
+// names them as @thread:<id> references, then hide and archive it: it's visible
+// while it works (so the inbox can show it), and out of the way once it hands
+// off (hidden from bb's active and archived lists). Its workers still link back
+// to it, because a hidden thread stays addressable by id. The workers themselves
+// get nothing from this plugin; the inbox reads bb's own thread state.
 import { z } from "zod";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { createPullRequestTracker } from "./server/pull-requests";
@@ -38,6 +40,8 @@ const DISPATCHER_DEFAULTS = {
 const CONFIG_KEY = "dispatcher-config";
 const ROUTES_KEY = "dispatches";
 const DONE_KEY = "done";
+/** Marks the one-time hide of dispatchers that handed off before we hid them. */
+const HIDDEN_DISPATCHERS_KEY = "hidden-dispatchers-v1";
 const KEEP_ROUTES = 500;
 
 export const DEFAULT_DISPATCHER_INSTRUCTIONS = `You are a dispatcher in bb. The user's message is work to hand off to another agent, not work for you to do.
@@ -86,6 +90,27 @@ export default async function plugin(bb: BbPluginApi) {
     bb.realtime.publish(ROUTES_CHANGED, null);
   }
 
+  // One-time backfill: dispatchers that handed off before we hid them are still
+  // visible in bb's active and archived lists. Hide those once; later unhiding
+  // one on purpose sticks.
+  if (!(await bb.storage.kv.get(HIDDEN_DISPATCHERS_KEY))) {
+    void (async () => {
+      const ids = [...routes.values()].filter((r) => r.workerThreadIds.length > 0).map((r) => r.dispatcherThreadId);
+      for (let i = 0; i < ids.length; i += 200) {
+        const threads = await bb.sdk.threads
+          .list({ threadIds: ids.slice(i, i + 200), archived: true, includeHidden: true, limit: 200 })
+          .catch(() => []);
+        for (const thread of threads) {
+          if (thread.visibility === "hidden") continue;
+          await bb.sdk.threads
+            .update({ threadId: thread.id, visibility: "hidden" })
+            .catch((cause) => bb.log.warn(`hide ${thread.id}: ${cause}`));
+        }
+      }
+      await bb.storage.kv.set(HIDDEN_DISPATCHERS_KEY, Date.now());
+    })();
+  }
+
   let personalProjectId: string | null = null;
   async function personalProject(): Promise<string> {
     if (personalProjectId) return personalProjectId;
@@ -114,8 +139,12 @@ export default async function plugin(bb: BbPluginApi) {
     const fresh = [...new Set(started)].filter((id) => id !== thread.id && !route.workerThreadIds.includes(id));
     if (!fresh.length) return; // No hand-off: it's asking you something, so it stays in the inbox.
     await save({ ...route, workerThreadIds: [...route.workerThreadIds, ...fresh] });
-    // Handed off: archive the dispatcher so it leaves bb's sidebar. Its threads
-    // link back to it, and an archived thread's chat still opens.
+    // Handed off: hide the dispatcher, then archive it, so it leaves bb's lists
+    // (both active and archived) while staying addressable by id. Its workers
+    // link back to it from their thread view, and a hidden thread's chat opens.
+    await bb.sdk.threads
+      .update({ threadId: thread.id, visibility: "hidden" })
+      .catch((cause) => bb.log.warn(`hide ${thread.id}: ${cause}`));
     await bb.sdk.threads.archive({ threadId: thread.id }).catch((cause) => bb.log.warn(`archive ${thread.id}: ${cause}`));
   });
 
