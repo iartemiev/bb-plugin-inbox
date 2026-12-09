@@ -38,7 +38,6 @@ const DISPATCHER_DEFAULTS = {
 const CONFIG_KEY = "dispatcher-config";
 const ROUTES_KEY = "dispatches";
 const DONE_KEY = "done";
-const SEEDED_KEY = "done-seeded";
 const KEEP_ROUTES = 500;
 
 export const DEFAULT_DISPATCHER_INSTRUCTIONS = `You are a dispatcher in bb. The user's message is work to hand off to another agent, not work for you to do.
@@ -79,21 +78,12 @@ export default async function plugin(bb: BbPluginApi) {
   }
 
   // Done is something you decide, not something we infer. Kept per root thread.
+  // Nothing seeds it: a thread is done only after you mark it done, so the
+  // inbox never moves work out from under you on its own.
   const done: DoneMap = doneSchema.catch({}).parse((await bb.storage.kv.get(DONE_KEY)) ?? {});
   async function saveDone() {
     await bb.storage.kv.set(DONE_KEY, done);
     bb.realtime.publish(ROUTES_CHANGED, null);
-  }
-  // First run: everything that was already idle and read counts as done, so
-  // the inbox doesn't open with your whole history in "Needs you".
-  if (!(await bb.storage.kv.get(SEEDED_KEY))) {
-    const now = Date.now();
-    for (const t of await bb.sdk.threads.list({ hasParent: false })) {
-      const read = t.lastReadAt !== null && t.lastReadAt >= t.latestAttentionAt;
-      if (t.status === "idle" && !t.archivedAt && read) done[t.id] = now;
-    }
-    await bb.storage.kv.set(DONE_KEY, done);
-    await bb.storage.kv.set(SEEDED_KEY, true);
   }
 
   let personalProjectId: string | null = null;

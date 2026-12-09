@@ -4,9 +4,9 @@ A bb plugin page for delegating work and keeping track of it.
 
 - **Inbox** in three sections: Needs you, In progress, Done. Only root threads
   appear; sub-threads roll up under their root. An item leaves Needs you only
-  when you act on it: reply, mark it done, archive it, or all its PRs merge or close
-  (and you haven't messaged it since).
-  A new unread reply brings a done item back, so a merged PR can't hide a new
+  when you act on it: reply, mark it done, or archive it. Only you move a thread
+  to Done; a PR that merges or closes never does it for you.
+  A new unread reply brings a done item back, so an old "done" can't hide a new
   question. Sub-threads don't interrupt you: their parent handles them.
 - **New task**: describe the work in a sentence. A cheap, fast dispatcher agent
   picks the project, provider and model, and starts the work with

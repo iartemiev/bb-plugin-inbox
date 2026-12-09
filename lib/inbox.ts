@@ -11,11 +11,12 @@
 // - "Needs you": the root waits on a question or approval, or nothing in its
 //   tree is running and you haven't closed it out. Looking at it doesn't
 //   change that; only acting on it does.
-// - "Done": you marked it done, or every PR it opened merged or closed, and
-//   there's no unread reply since. A new reply always brings it back to Needs
-//   you, so a settled PR or an old "done" can't hide a new question.
-//   Sub-threads' blockers stay with their parent: it handles them and tells
-//   you if it needs you.
+// - "Done": only when you marked it done, and there's no unread reply since.
+//   Nothing else moves a thread here: a thread whose PRs all merged or closed
+//   stays in Needs you until you act on it. A new reply always brings a done
+//   item back, so an old "done" can't hide a new question. Sub-threads'
+//   blockers stay with their parent: it handles them and tells you if it
+//   needs you.
 //
 // - "Archived": archived roots (dispatchers end up here once they hand off).
 //   Loaded a page at a time; the section starts collapsed.
@@ -71,27 +72,18 @@ export function treePullRequests(tree: readonly PluginSidebarThread[], sources: 
   const byUrl = new Map<string, PullRequest>();
   for (const t of tree) {
     for (const pr of sources.byThread.get(t.id) ?? []) byUrl.set(pr.url, pr);
-    // bb's own read is fresher for its environment's PR. Without our settle
-    // time, its last update on GitHub stands in.
+    // bb's own read is fresher for its environment's PR.
     const env = t.environment?.id ? sources.byEnvironment.get(t.environment.id) : undefined;
-    if (env) {
-      const ours = byUrl.get(env.url);
-      const settledAt = ours?.settledAt ?? (isSettled(env) && env.updatedAt ? Date.parse(env.updatedAt) : undefined);
-      byUrl.set(env.url, { ...ours, ...env, settledAt });
-    }
+    if (env) byUrl.set(env.url, { ...byUrl.get(env.url), ...env });
   }
   return [...byUrl.values()].sort((a, b) => (PR_RANK[a.state] ?? 4) - (PR_RANK[b.state] ?? 4) || b.number - a.number);
 }
-
-const isSettled = (pr: PullRequest) => pr.state === "merged" || pr.state === "closed";
 
 export function buildInbox(
   threads: readonly PluginSidebarThread[],
   routes: readonly Route[],
   sources: PullRequestSources,
   done: Readonly<Record<string, number>>,
-  /** When you last messaged each thread (ms), where known. */
-  lastUserMessageAt: ReadonlyMap<string, number> = new Map(),
 ): InboxItem[] {
   const children = new Map<string, PluginSidebarThread[]>();
   for (const t of threads) {
@@ -153,17 +145,14 @@ export function buildInbox(
       sortAt: thread.latestAttentionAt || thread.updatedAt,
     };
 
-    // Marked done, and nothing new has come in since.
-    // An unread reply is new since you last looked, whatever closed the item
-    // before (bb doesn't always count turns a sub-thread started as attention).
+    // Marked done, and nothing new has come in since. Only you mark a thread
+    // done; a settled PR never does it for you. An unread reply is new since
+    // you last looked, whatever closed the item before (bb doesn't always
+    // count turns a sub-thread started as attention). The `> 0` guard means
+    // reopening (which deletes the entry) always moves the item back.
     const fresh = thread.isUnread;
-    const markedDone = !fresh && (done[thread.id] ?? 0) >= thread.latestAttentionAt;
-    // Every PR it opened is merged or closed, and you haven't messaged the
-    // thread since the last one did: nothing left to review. (Talking to it
-    // after its PRs closed means the work isn't over.)
-    const lastAsked = Math.max(0, ...tree.map((t) => lastUserMessageAt.get(t.id) ?? 0));
-    const lastSettled = Math.max(0, ...prs.map((p) => p.settledAt ?? Infinity));
-    const prFinished = !fresh && prs.length > 0 && prs.every(isSettled) && lastSettled > lastAsked;
+    const markedAt = done[thread.id] ?? 0;
+    const markedDone = !fresh && markedAt > 0 && markedAt >= thread.latestAttentionAt;
 
     let group: Group;
     let reason: Reason;
@@ -186,7 +175,7 @@ export function buildInbox(
       // Still working, even with a PR up: don't ask for a review mid-change.
       group = "in-progress";
       reason = { kind: "working", subThreads: descendants.length, running };
-    } else if (markedDone || prFinished) {
+    } else if (markedDone) {
       group = "done";
       reason = { kind: "done", pr };
     } else if (pr?.state === "open") {
