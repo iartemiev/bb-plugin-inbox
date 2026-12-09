@@ -8,6 +8,7 @@ import {
   experimental_ThreadStatusGlyph as ThreadStatusGlyph,
   experimental_useProviders as useProviders,
   useBbNavigate,
+  useSdk,
   experimental_VoiceInputTextarea as VoiceInputTextarea,
   ThreadTitle,
   type PluginSidebarThread,
@@ -17,9 +18,10 @@ import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { isBusy } from "@/lib/inbox";
 import { relativeTime, usePersistentState } from "@/lib/use-workflow";
-import type { DispatchInput, Route } from "@/lib/contract";
+import type { Attachment, DispatchInput, Route } from "@/lib/contract";
 
 const RECENT = 6;
+const MAX_ATTACHMENTS = 10;
 
 function Recent({
   routes,
@@ -86,6 +88,13 @@ function Recent({
   );
 }
 
+
+/** An attachment in the box: `file` is the local copy, used for the thumbnail; `uploaded` is set once bb has it. */
+type Pending = { key: string; file: File; previewUrl: string | null; uploaded: Attachment | null };
+
+function formatSize(bytes: number) {
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
 
 /**
  * What you just sent: the thread id (null while sending) and your words. A
@@ -276,12 +285,61 @@ export function ComposeView({
   const lastSent: LastSent | null =
     typeof storedSent === "string" ? { dispatcherId: storedSent, text: "" } : storedSent;
   const boxRef = useRef<HTMLDivElement>(null);
+  const sdk = useSdk();
+  const [attachments, setAttachments] = useState<Pending[]>([]);
+  const [uploading, setUploading] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  // Where uploads land: the chosen project, else Personal, where a no-project dispatch starts.
+  const personalId = useRef<string | null>(null);
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
+  useEffect(
+    () => () => {
+      for (const a of attachmentsRef.current) if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
+    },
+    [],
+  );
+
+  const dropAttachments = (items: readonly Pending[]) => {
+    for (const a of items) if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
+  };
+
+  const addFiles = async (picked: readonly File[]) => {
+    const files = picked.slice(0, Math.max(0, MAX_ATTACHMENTS - attachments.length - uploading));
+    if (files.length < picked.length) setError(`At most ${MAX_ATTACHMENTS} attachments.`);
+    else setError(null);
+    if (files.length === 0) return;
+    setUploading((n) => n + files.length);
+    try {
+      if (!projectId && !personalId.current) {
+        const projects = await sdk.projects.list({ includePersonal: true });
+        personalId.current = projects.find((p) => p.kind === "personal")?.id ?? null;
+      }
+      const target = projectId || personalId.current;
+      if (!target) throw new Error("bb has no Personal project to hold attachments.");
+      for (const file of files) {
+        try {
+          const result = await sdk.projects.attachments.upload({ projectId: target, clientFile: file, filename: file.name || "attachment" });
+          const uploaded: Attachment = { ...result, sourceProjectId: result.sourceProjectId ?? target };
+          const previewUrl = file.type.startsWith("image/") ? URL.createObjectURL(file) : null;
+          setAttachments((prev) => [...prev, { key: crypto.randomUUID(), file, previewUrl, uploaded }]);
+        } catch (cause) {
+          setError(`Couldn't attach ${file.name || "file"}: ${cause instanceof Error ? cause.message : String(cause)}`);
+        } finally {
+          setUploading((n) => n - 1);
+        }
+      }
+    } catch (cause) {
+      setUploading((n) => n - files.length);
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
 
   useEffect(() => {
     boxRef.current?.querySelector("textarea")?.focus();
   }, [focusRequest]);
 
-  const canSend = text.trim().length > 0 && !sending && !voiceActive;
+  const canSend = text.trim().length > 0 && !sending && !voiceActive && uploading === 0;
   const send = async () => {
     if (!canSend) return;
     const words = text.trim();
@@ -296,7 +354,10 @@ export function ComposeView({
         text: words,
         ...(projectId ? { projectId } : {}),
         ...(override ? { override } : {}),
+        attachments: attachments.flatMap((a) => a.uploaded ?? []),
       });
+      dropAttachments(attachments);
+      setAttachments([]);
       setLastSent({ dispatcherId: threadId, text: words, direct });
     } catch (cause) {
       setLastSent(null);
@@ -326,8 +387,67 @@ export function ComposeView({
         >
           <div
             ref={boxRef}
-            className="rounded-xl border border-border bg-[var(--surface-recessed-soft-solid)] shadow-[0_1px_2px_rgb(0_0_0/0.12),0_8px_24px_-12px_rgb(0_0_0/0.35)] transition-colors duration-150 focus-within:border-[var(--input)]"
+            onDragOver={(event) => {
+              if (!event.dataTransfer.types.includes("Files")) return;
+              event.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+            }}
+            onDrop={(event) => {
+              if (event.dataTransfer.files.length === 0) return;
+              event.preventDefault();
+              setDragging(false);
+              void addFiles(Array.from(event.dataTransfer.files));
+            }}
+            onPaste={(event) => {
+              const files = Array.from(event.clipboardData.files);
+              if (files.length === 0) return;
+              event.preventDefault();
+              void addFiles(files);
+            }}
+            className={cn(
+              "rounded-xl border border-border bg-[var(--surface-recessed-soft-solid)] shadow-[0_1px_2px_rgb(0_0_0/0.12),0_8px_24px_-12px_rgb(0_0_0/0.35)] transition-colors duration-150 focus-within:border-[var(--input)]",
+              dragging && "border-[var(--input)]",
+            )}
           >
+            {attachments.length > 0 || uploading > 0 ? (
+              <ul aria-label="Attachments" className="flex flex-wrap gap-2 px-4 pt-3.5">
+                {attachments.map((a) => (
+                  <li
+                    key={a.key}
+                    className="flex max-w-56 items-center gap-2 rounded-lg border border-[var(--border-seam)] bg-[var(--surface-recessed)] p-1 pr-1.5"
+                  >
+                    {a.previewUrl ? (
+                      <img src={a.previewUrl} alt="" className="size-10 shrink-0 rounded-md object-cover" />
+                    ) : null}
+                    <span className="min-w-0 flex-1 px-1">
+                      <span className="block truncate text-xs text-foreground">{a.file.name || "attachment"}</span>
+                      {a.previewUrl ? null : (
+                        <span className="block text-xs text-muted-foreground">{formatSize(a.file.size)}</span>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        dropAttachments([a]);
+                        setAttachments((prev) => prev.filter((x) => x.key !== a.key));
+                      }}
+                      aria-label={`Remove ${a.file.name || "attachment"}`}
+                      className="cursor-pointer rounded-sm p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    >
+                      <Icon name="X" className="size-3.5" />
+                    </button>
+                  </li>
+                ))}
+                {uploading > 0 ? (
+                  <li className="flex items-center px-1 text-xs text-muted-foreground" role="status">
+                    Uploading…
+                  </li>
+                ) : null}
+              </ul>
+            ) : null}
             <div className="px-4 pt-3.5 [&>*]:w-full">
               <VoiceInputTextarea
                 value={text}

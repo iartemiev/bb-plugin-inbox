@@ -84,6 +84,12 @@ export function describeReason(reason: Reason): { icon: string; color: string; t
         color: "--timeline-accent",
         text: reason.subThreads > 0 ? `Working on ${reason.running} of ${reason.subThreads + 1} threads` : "Working",
       };
+    case "background":
+      return {
+        icon: "Clock",
+        color: "--timeline-accent",
+        text: reason.commands > 1 ? `Running ${reason.commands} background commands` : "Running a background command",
+      };
     case "done":
     case "archived":
       return null;
@@ -147,10 +153,10 @@ const settled = (item: InboxItem) => item.group === "done" || item.group === "ar
 
 function Tile({ item }: { item: InboxItem }) {
   const reason = describeReason(item.reason);
-  if (item.reason.kind === "working" || item.reason.kind === "dispatching") {
+  if (item.reason.kind === "working" || item.reason.kind === "dispatching" || item.reason.kind === "background") {
     return (
       <span title={reason?.text} className="flex size-8 items-center justify-center rounded-lg bg-[var(--surface-recessed)]">
-        <ThreadStatusGlyph indicator="runtime" />
+        <ThreadStatusGlyph indicator={item.reason.kind === "background" ? "background-command" : "runtime"} />
       </span>
     );
   }

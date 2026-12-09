@@ -39,6 +39,17 @@ export type Route = z.infer<typeof routeSchema>;
 export const doneSchema = z.record(z.string(), z.number());
 export type DoneMap = z.infer<typeof doneSchema>;
 
+/** A file uploaded through bb's attachment pipeline (the SDK's `UploadedPromptAttachment`). */
+export const attachmentSchema = z.object({
+  type: z.enum(["localImage", "localFile"]),
+  path: z.string(),
+  name: z.string(),
+  mimeType: z.string().optional(),
+  sizeBytes: z.number().optional(),
+  sourceProjectId: z.string().optional(),
+});
+export type Attachment = z.infer<typeof attachmentSchema>;
+
 /** What the compose view sends: your words, plus an optional project and model override. */
 export const dispatchInputSchema = z.object({
   text: z.string().trim().min(1).max(20000),
@@ -48,6 +59,8 @@ export const dispatchInputSchema = z.object({
   override: z
     .object({ providerId: z.string().min(1), model: z.string().min(1), reasoningLevel: z.string().nullable() })
     .optional(),
+  /** Pasted or dropped files, already uploaded; they travel with the delegation. */
+  attachments: z.array(attachmentSchema).max(10).default([]),
 });
 export type DispatchInput = z.infer<typeof dispatchInputSchema>;
 
@@ -67,6 +80,11 @@ export const rpcContract = defineRpcContract({
   pullRequests: {
     input: z.object({ threadIds: z.array(z.string()).max(300) }),
     output: z.record(z.string(), z.array(threadPullRequestSchema)),
+  },
+  /** The model each thread runs on now (its resolved execution options). Threads with none are left out. */
+  models: {
+    input: z.object({ threadIds: z.array(z.string()).max(200) }),
+    output: z.record(z.string(), z.string()),
   },
   /** Mark a root thread done (it leaves "Needs you"), or reopen it. */
   setDone: { input: z.object({ threadId: z.string(), done: z.boolean() }), output: z.object({ ok: z.literal(true) }) },

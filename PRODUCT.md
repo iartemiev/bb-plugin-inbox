@@ -19,6 +19,7 @@ The Workflow page is the user's home for delegated work. It replaces a single lo
 
 ## Capabilities and Constraints
 - Runs as a bb plugin nav page. It reuses bb-native components (the live thread chat, voice-input textarea, thread status glyphs, titles and actions menu) wherever they exist. The delegate input has an optional project (the dispatcher still routes) and an optional model override that skips the dispatcher and starts the thread directly; it has no permission options.
+- The delegate input takes pasted or dropped images (and files) and hands them to the delegation, so the thread that does the work receives them as real attachments.
 - Tracks every non-hidden root thread across projects. Sub-threads roll up under their root.
 - "Needs you" means a pending question or approval on a root, a non-draft PR in a root's tree, or a root that finished with an unread reply.
 

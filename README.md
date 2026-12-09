@@ -8,6 +8,8 @@ A bb plugin page for delegating work and keeping track of it.
   to Done; a PR that merges or closes never does it for you.
   A new unread reply brings a done item back, so an old "done" can't hide a new
   question. Sub-threads don't interrupt you: their parent handles them.
+  A thread that's idle but still running a background command stays in In
+  progress unless it has a question for you.
 - **New task**: describe the work in a sentence. A cheap, fast dispatcher agent
   picks the project, provider and model, and starts the work with
   `bb thread spawn`. If you already know the project, pick it: the dispatcher
@@ -15,6 +17,10 @@ A bb plugin page for delegating work and keeping track of it.
   project. "Choose model" skips the dispatcher: the work starts directly in
   the chosen project (Personal if none) with that provider and model, as a
   normal thread that shows up in the inbox like any other.
+- **Images**: paste or drop screenshots (or files) onto the New task box. They
+  upload through bb's attachment pipeline and travel with the delegation, so
+  the worker thread sees the image. The dispatcher passes them on with
+  `bb thread spawn --image`.
 - **Pull requests**: every PR a thread opened (from its own `gh pr create`
   or `dev pr open` runs), not just the one on its current branch, with state read through your
   `gh` login. Inbox rows show one PR's number and state, or "N PRs" with a dot

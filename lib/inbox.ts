@@ -7,7 +7,8 @@
 //   stands in for the work until it starts a thread; then its workers replace
 //   it (and the server archives it), unless it stopped to ask you something.
 // - "In progress": anything in the tree is running, or a dispatcher is still
-//   deciding.
+//   deciding. A thread that went idle but still has a background command
+//   running stays here too (unless it asks a question): it isn't waiting on you.
 // - "Needs you": the root waits on a question or approval, or nothing in its
 //   tree is running and you haven't closed it out. Looking at it doesn't
 //   change that; only acting on it does.
@@ -37,6 +38,7 @@ export type Reason =
   | { kind: "dispatching" }
   | { kind: "dispatcher-replied" }
   | { kind: "working"; subThreads: number; running: number }
+  | { kind: "background"; commands: number }
   | { kind: "done"; pr: PullRequest | null }
   | { kind: "archived" };
 
@@ -59,6 +61,29 @@ export interface InboxItem {
 
 const BUSY = new Set(["starting", "active", "stopping", "pending"]);
 export const isBusy = (t: PluginSidebarThread) => BUSY.has(t.status);
+
+export interface ThreadStatus {
+  label: string;
+  /** A bb color token for the dot. */
+  color: string;
+  /** Show bb's spinner instead of a dot. */
+  busy: boolean;
+}
+
+/** What one thread is doing right now, in a word. */
+export function threadStatus(t: PluginSidebarThread): ThreadStatus {
+  const quiet = "--muted-foreground";
+  if (t.hasPendingInteraction) return { label: "Waiting for you", color: "--attention", busy: false };
+  if (t.runtimeStatus === "provisioning") return { label: "Provisioning", color: quiet, busy: false };
+  if (t.runtimeStatus === "waiting-for-host") return { label: "Waiting for host", color: quiet, busy: false };
+  if (t.status === "error" || t.runtimeStatus === "error" || t.queuedWork === "failed") {
+    return { label: "Error", color: "--destructive-text", busy: false };
+  }
+  if (isBusy(t)) return { label: "Working", color: "--timeline-accent", busy: true };
+  if (t.queuedWork === "waiting") return { label: "Queued", color: "--timeline-accent", busy: false };
+  if (t.isArchived) return { label: "Archived", color: quiet, busy: false };
+  return { label: "Idle", color: quiet, busy: false };
+}
 
 /** Where PRs come from: bb's PR for each environment's branch, and every PR each thread opened. */
 export interface PullRequestSources {
@@ -140,6 +165,7 @@ export function buildInbox(
     if (dispatch && dispatch.workerThreadIds.length > 0 && !thread.hasPendingInteraction) continue;
 
     const running = tree.filter(isBusy).length;
+    const backgroundCommands = tree.reduce((n, t) => n + t.activity.backgroundCommands, 0);
     const base = {
       thread,
       descendants,
@@ -183,6 +209,10 @@ export function buildInbox(
     } else if (markedDone) {
       group = "done";
       reason = { kind: "done", pr };
+    } else if (backgroundCommands > 0) {
+      // Idle, but a background command is still running: nothing for you yet.
+      group = "in-progress";
+      reason = { kind: "background", commands: backgroundCommands };
     } else if (pr?.state === "open") {
       group = "needs-you";
       reason = { kind: "pr-ready", pr, ready: prs.filter((p) => p.state === "open").length };

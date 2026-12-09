@@ -78,6 +78,35 @@ function useThreadPullRequests(threadIds: readonly string[]): ReadonlyMap<string
   return byThread;
 }
 
+const MODEL_POLL_MS = 60_000;
+const MAX_MODEL_THREADS = 200;
+
+/** "fireworks-ai/accounts/fireworks/models/deepseek-v4p1-flash" → "deepseek-v4p1-flash". */
+export const modelLabel = (model: string) => model.split("/").pop() ?? model;
+
+/**
+ * The model each thread runs on now. Read from the thread's execution options
+ * rather than stored, since a thread's model can change between turns.
+ */
+export function useThreadModels(threadIds: readonly string[]): ReadonlyMap<string, string> {
+  const rpc = useRpc<typeof rpcContract>();
+  const [models, setModels] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const key = threadIds.slice(0, MAX_MODEL_THREADS).join(",");
+  const refetch = useCallback(() => {
+    if (!key) return;
+    rpc.call("models", { threadIds: key.split(",") }).then(
+      (data) => setModels(new Map(Object.entries(data))),
+      () => {},
+    );
+  }, [rpc, key]);
+  useEffect(() => {
+    refetch();
+    const id = window.setInterval(refetch, MODEL_POLL_MS);
+    return () => window.clearInterval(id);
+  }, [refetch]);
+  return models;
+}
+
 const LIFECYCLES = { experimental_lifecycles: ["active", "archived"] } as const;
 
 export function useInbox() {
@@ -85,7 +114,7 @@ export function useInbox() {
   const { threads, projects, status, experimental_archived: archived } = useSidebarThreads(LIFECYCLES);
   const { routes, done, dispatcher, setDone, dispatch } = useWorkflowState();
   // The model id's last segment reads well enough ("deepseek-v4p1-flash", "claude-haiku-5-5").
-  const dispatcherLabel = dispatcher ? (dispatcher.model.split("/").pop() ?? dispatcher.model) : null;
+  const dispatcherLabel = dispatcher ? modelLabel(dispatcher.model) : null;
   const environmentIds = useMemo(() => {
     const ids = new Set<string>();
     for (const t of threads) if (t.environment?.id && !t.isArchived) ids.add(t.environment.id);

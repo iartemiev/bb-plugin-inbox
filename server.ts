@@ -23,6 +23,7 @@ import {
   ROUTES_CHANGED,
   routeSchema,
   rpcContract,
+  type Attachment,
   type DispatcherConfig,
   type DoneMap,
   type Route,
@@ -52,7 +53,31 @@ export const DEFAULT_DISPATCHER_INSTRUCTIONS = `You are a dispatcher in bb. The 
 4. Start it with \`bb thread spawn\` as a root thread (no --parent-self or --parent-thread), in that project, with --provider and --model and a self-contained prompt file: the user's request verbatim, then what you found. Use \`--new-environment worktree\` when the work will change code in a repository. If the work clearly splits into independent pieces, you may start more than one thread.
 5. Reply with one short line per thread you started, naming each as @thread:<id>, then stop.
 
+If the message has attachments, pass each one to the thread you start with the matching \`--image <path>\` or \`--file <path>\` flag.
+
 If you can't tell what the user wants or where it belongs, ask them one short question instead of guessing.`;
+
+/** Text-only stays a plain prompt; with files, the text plus one part per attachment. */
+function promptFor(text: string, attachments: readonly Attachment[]) {
+  if (attachments.length === 0) return { prompt: text };
+  return {
+    input: [
+      { type: "text" as const, text, mentions: [] },
+      ...attachments.map((a) =>
+        a.type === "localImage"
+          ? { type: "localImage" as const, path: a.path, ...(a.sourceProjectId ? { sourceProjectId: a.sourceProjectId } : {}) }
+          : {
+              type: "localFile" as const,
+              path: a.path,
+              name: a.name,
+              ...(a.mimeType ? { mimeType: a.mimeType } : {}),
+              ...(a.sizeBytes !== undefined ? { sizeBytes: a.sizeBytes } : {}),
+              ...(a.sourceProjectId ? { sourceProjectId: a.sourceProjectId } : {}),
+            },
+      ),
+    ],
+  };
+}
 
 export default async function plugin(bb: BbPluginApi) {
   // The dispatcher's setup lives in plugin storage and is edited in our own
@@ -155,6 +180,16 @@ export default async function plugin(bb: BbPluginApi) {
       dispatcher: { providerId: current.providerId, model: current.model },
     }),
     pullRequests: async ({ threadIds }) => pullRequests.forThreads(threadIds),
+    models: async ({ threadIds }) => {
+      const out: Record<string, string> = {};
+      await Promise.all(
+        threadIds.map(async (threadId) => {
+          const options = await bb.sdk.threads.defaultExecutionOptions({ threadId }).catch(() => null);
+          if (options) out[threadId] = options.model;
+        }),
+      );
+      return out;
+    },
     config: async () => ({ config: current, defaultInstructions: DEFAULT_DISPATCHER_INSTRUCTIONS }),
     setConfig: async (patch) => {
       await saveConfig(dispatcherConfigSchema.parse({ ...current, ...patch }));
@@ -166,7 +201,7 @@ export default async function plugin(bb: BbPluginApi) {
       await saveDone();
       return { ok: true as const };
     },
-    dispatch: async ({ text, projectId, override }) => {
+    dispatch: async ({ text, projectId, override, attachments }) => {
       const projects = await bb.sdk.projects.list({ includePersonal: true });
       const chosen = projectId ? projects.find((p) => p.id === projectId) : undefined;
       if (projectId && !chosen) throw new Error("That project no longer exists.");
@@ -181,14 +216,18 @@ export default async function plugin(bb: BbPluginApi) {
           ...(override.reasoningLevel ? { reasoningLevel: override.reasoningLevel } : {}),
           permissionMode: "full",
           visibility: "visible",
-          prompt: text,
+          ...promptFor(text, attachments),
         });
         return { threadId: thread.id };
       }
       // The words stay verbatim; the chosen project follows them as a note.
-      const prompt = chosen
+      let prompt = chosen
         ? `${text}\n\n---\nThe user chose the "${chosen.name}" project (${chosen.id}) for this. Use it and don't reconsider the project. You still choose the provider and model.`
         : text;
+      // The worker starts in a project only the dispatcher knows, so the files must be handed on by path.
+      if (attachments.length > 0) {
+        prompt += `\n\n---\nThe user attached: ${attachments.map((a) => `${a.type === "localImage" ? "--image" : "--file"} ${a.path}`).join(", ")}`;
+      }
       const thread = await bb.sdk.threads.spawn({
         projectId: await personalProject(),
         environment: { type: "project-default" },
@@ -198,7 +237,7 @@ export default async function plugin(bb: BbPluginApi) {
         permissionMode: "full",
         // Visible, so bb's thread list (and our inbox) see it while it works.
         visibility: "visible",
-        prompt,
+        ...promptFor(prompt, attachments),
         pluginMetadata: { workflow: "dispatcher" },
       });
       await save({ dispatcherThreadId: thread.id, workerThreadIds: [], createdAt: Date.now() });

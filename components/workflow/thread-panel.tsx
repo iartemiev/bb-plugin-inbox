@@ -5,15 +5,14 @@
 import { useMemo } from "react";
 import {
   experimental_ProviderIcon as ProviderIcon,
-  experimental_ThreadStatusGlyph as ThreadStatusGlyph,
   experimental_useProviders as useProviders,
   ThreadTitle,
   type PluginSidebarThread,
 } from "@get-bb/plugin-sdk/app";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
-import { isBusy } from "@/lib/inbox";
-import { relativeTime, useNow, useThreadFamily } from "@/lib/use-workflow";
+import { isBusy, threadStatus } from "@/lib/inbox";
+import { modelLabel, relativeTime, useNow, useThreadFamily, useThreadModels } from "@/lib/use-workflow";
 
 /** Width of one tree level, and where a level's line and node sit within it (px). */
 const LEVEL = 18;
@@ -36,34 +35,51 @@ function flatten(top: string, childrenOf: (id: string) => readonly string[]): Ro
   const rows: Row[] = [];
   const walk = (id: string, depth: number, continues: boolean[], hasNext: boolean) => {
     rows.push({ id, depth, continues, hasNext });
-    const kids = childrenOf(id);
+    // Newest first, so what started most recently is at the top of its level.
+    const kids = [...childrenOf(id)].reverse();
     kids.forEach((kid, i) => walk(kid, depth + 1, depth === 0 ? [] : [...continues, hasNext], i < kids.length - 1));
   };
   walk(top, 0, [], false);
   return rows;
 }
 
-/** The node on a row's line: bb's spinner while running, otherwise a dot that says what state it's in. */
+/**
+ * The node on a row's line: bb's spinner while working, otherwise a dot. Filled
+ * in the status's color when the thread needs something (a question, an error,
+ * queued work, new replies); hollow when it's just idle, provisioning or archived.
+ */
 function Node({ thread, current }: { thread: PluginSidebarThread | undefined; current: boolean }) {
-  if (thread && isBusy(thread)) {
+  if (!thread) {
     return (
       <span className="flex size-4 items-center justify-center rounded-full">
-        <ThreadStatusGlyph indicator="runtime" size="compact" />
+        <span className={cn("size-2.5 rounded-full border-[1.5px] border-dashed border-muted-foreground/40", current && "ring-2 ring-[var(--input)] ring-offset-0")} />
       </span>
     );
   }
-  const tone = !thread
-    ? "border-muted-foreground/40 border-dashed"
-    : thread.hasPendingInteraction
-      ? "border-[var(--attention)] bg-[var(--attention)]"
-      : thread.isUnread
-        ? "border-[var(--timeline-accent)] bg-[var(--timeline-accent)]"
-        : thread.isArchived
-          ? "border-muted-foreground/50"
-          : "border-muted-foreground";
+  const status = threadStatus(thread);
+  if (status.busy) {
+    // Our own ring rather than bb's glyph, which is muted and can't be recolored.
+    return (
+      <span title={status.label} role="img" aria-label={status.label} className="flex size-[18px] shrink-0 items-center justify-center">
+        <span
+          className="size-3.5 animate-spin rounded-full border-2 motion-reduce:animate-none"
+          style={{
+            borderColor: "color-mix(in srgb, var(--timeline-accent) 30%, transparent)",
+            borderTopColor: "var(--timeline-accent)",
+          }}
+        />
+      </span>
+    );
+  }
+  const unread = status.label === "Idle" && thread.isUnread;
+  const filled = status.color !== "--muted-foreground" || unread;
+  const color = unread ? "--timeline-accent" : status.color;
   return (
-    <span className="flex size-4 items-center justify-center rounded-full">
-      <span className={cn("size-2.5 rounded-full border-[1.5px]", tone, current && "ring-2 ring-[var(--input)] ring-offset-0")} />
+    <span title={status.label} role="img" aria-label={status.label} className="flex size-4 items-center justify-center rounded-full">
+      <span
+        className={cn("size-2.5 rounded-full border-[1.5px]", !filled && (thread.isArchived ? "border-muted-foreground/50" : "border-muted-foreground"), current && "ring-2 ring-[var(--input)] ring-offset-0")}
+        style={filled ? { background: `var(${color})`, borderColor: `var(${color})` } : undefined}
+      />
     </span>
   );
 }
@@ -86,6 +102,7 @@ export function ThreadPanel({
     for (let up = lineage.parentOf(threadId); up && !chain.includes(up); up = lineage.parentOf(up)) chain.unshift(up);
     return { rows: flatten(chain[0]!, lineage.childrenOf), path: new Set(chain) };
   }, [threadId, lineage]);
+  const models = useThreadModels(useMemo(() => rows.map((r) => r.id), [rows]));
   const running = rows.filter((r) => {
     const t = threadById.get(r.id);
     return t && isBusy(t);
@@ -182,7 +199,10 @@ export function ThreadPanel({
                     ) : thread ? (
                       <>
                         <ProviderIcon providerKind="agent" provider={provider ?? { id: thread.providerId }} aria-hidden className="size-3" />
-                        {provider?.displayName ?? thread.providerId}
+                        <span title={[provider?.displayName ?? thread.providerId, models.get(id)].filter(Boolean).join(" · ")} className="min-w-0 truncate">
+                          {provider?.displayName ?? thread.providerId}
+                          {models.get(id) ? ` · ${modelLabel(models.get(id)!)}` : ""}
+                        </span>
                       </>
                     ) : null}
                     {thread?.isArchived ? (
