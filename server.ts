@@ -137,7 +137,29 @@ export default async function plugin(bb: BbPluginApi) {
       await saveDone();
       return { ok: true as const };
     },
-    dispatch: async ({ text }) => {
+    dispatch: async ({ text, projectId, override }) => {
+      const projects = await bb.sdk.projects.list({ includePersonal: true });
+      const chosen = projectId ? projects.find((p) => p.id === projectId) : undefined;
+      if (projectId && !chosen) throw new Error("That project no longer exists.");
+      // A direct start is an ordinary root thread: bb's thread list already
+      // shows it in the inbox, so there is no dispatcher and no route to record.
+      if (override) {
+        const thread = await bb.sdk.threads.spawn({
+          projectId: chosen?.id ?? (await personalProject()),
+          environment: { type: "project-default" },
+          providerId: override.providerId,
+          model: override.model,
+          ...(override.reasoningLevel ? { reasoningLevel: override.reasoningLevel } : {}),
+          permissionMode: "full",
+          visibility: "visible",
+          prompt: text,
+        });
+        return { threadId: thread.id };
+      }
+      // The words stay verbatim; the chosen project follows them as a note.
+      const prompt = chosen
+        ? `${text}\n\n---\nThe user chose the "${chosen.name}" project (${chosen.id}) for this. Use it and don't reconsider the project. You still choose the provider and model.`
+        : text;
       const thread = await bb.sdk.threads.spawn({
         projectId: await personalProject(),
         environment: { type: "project-default" },
@@ -147,7 +169,7 @@ export default async function plugin(bb: BbPluginApi) {
         permissionMode: "full",
         // Visible, so bb's thread list (and our inbox) see it while it works.
         visibility: "visible",
-        prompt: text,
+        prompt,
         pluginMetadata: { workflow: "dispatcher" },
       });
       await save({ dispatcherThreadId: thread.id, workerThreadIds: [], createdAt: Date.now() });

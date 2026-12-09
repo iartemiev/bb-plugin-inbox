@@ -108,7 +108,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
   const now = useNow();
   // Phones get one screen at a time: the inbox, a thread, or New task.
   const compact = useIsCompactViewport();
-  const { items, routes, threadById, lineage, archivedMore, pullRequestsOf, setDone, dispatch, dispatcherLabel, projectName, loading } =
+  const { items, routes, threadById, lineage, archivedMore, pullRequestsOf, setDone, dispatch, dispatcherLabel, dispatcherModel, projectName, projectOptions, loading } =
     useInbox();
 
   const [inboxWidth, setInboxWidth] = usePersistentState("inbox-width", INBOX_WIDTH.default);
@@ -286,12 +286,14 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
               <ComposeView
                 onDispatch={dispatch}
                 projectName={projectName}
+                projectOptions={projectOptions}
                 routes={routes}
                 threadById={threadById}
                 now={now}
                 onOpen={select}
                 focusRequest={composeFocus}
                 dispatcherLabel={dispatcherLabel}
+                dispatcherModel={dispatcherModel}
               />
             </div>
           </div>
@@ -367,12 +369,14 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
             <ComposeView
               onDispatch={dispatch}
               projectName={projectName}
+              projectOptions={projectOptions}
               routes={routes}
               threadById={threadById}
               now={now}
               onOpen={select}
               focusRequest={composeFocus}
               dispatcherLabel={dispatcherLabel}
+              dispatcherModel={dispatcherModel}
             />
           </div>
         )}

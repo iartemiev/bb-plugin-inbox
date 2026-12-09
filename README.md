@@ -10,7 +10,11 @@ A bb plugin page for delegating work and keeping track of it.
   question. Sub-threads don't interrupt you: their parent handles them.
 - **New task**: describe the work in a sentence. A cheap, fast dispatcher agent
   picks the project, provider and model, and starts the work with
-  `bb thread spawn`.
+  `bb thread spawn`. If you already know the project, pick it: the dispatcher
+  still routes the work (and chooses the model) but doesn't reconsider the
+  project. "Choose model" skips the dispatcher: the work starts directly in
+  the chosen project (Personal if none) with that provider and model, as a
+  normal thread that shows up in the inbox like any other.
 - **Pull requests**: every PR a thread opened (from its own `gh pr create`
   or `dev pr open` runs), not just the one on its current branch, with state read through your
   `gh` login. Inbox rows show one PR's number and state, or "N PRs" with a dot
@@ -50,7 +54,8 @@ Reinstall after changes, or run `bb plugin dev .` to rebuild and reload on save.
 ## Settings
 
 Settings → Workflow: the dispatcher's provider and model (bb's own picker) and
-its instructions (Markdown, with a preview).
+its instructions (Markdown, with a preview). The "New task" model override
+starts from the dispatcher's model and is chosen per task, not saved.
 
 ## Shortcuts
 

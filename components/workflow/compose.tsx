@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   experimental_ProviderIcon as ProviderIcon,
+  experimental_ProviderModelPicker as ProviderModelPicker,
   experimental_ThreadStatusGlyph as ThreadStatusGlyph,
   experimental_useProviders as useProviders,
   useBbNavigate,
@@ -16,7 +17,7 @@ import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { isBusy } from "@/lib/inbox";
 import { relativeTime, usePersistentState } from "@/lib/use-workflow";
-import type { Route } from "@/lib/contract";
+import type { DispatchInput, Route } from "@/lib/contract";
 
 const RECENT = 6;
 
@@ -86,8 +87,11 @@ function Recent({
 }
 
 
-/** What you just sent: the dispatcher's thread id (null while sending) and your words. */
-type LastSent = { dispatcherId: string | null; text: string };
+/**
+ * What you just sent: the thread id (null while sending) and your words. A
+ * direct start has no dispatcher: its thread is the work itself.
+ */
+type LastSent = { dispatcherId: string | null; text: string; direct?: boolean };
 
 /**
  * What you just dispatched, and where it went. It reads the dispatch record,
@@ -111,20 +115,25 @@ function JustSent({
 }) {
   const navigate = useBbNavigate();
   const { providers } = useProviders();
-  const { dispatcherId } = sent;
+  const direct = !!sent.direct;
+  const dispatcherId = direct ? null : sent.dispatcherId;
   const dispatcher = dispatcherId ? threadById.get(dispatcherId) : undefined;
   const route = dispatcherId ? routes.find((r) => r.dispatcherThreadId === dispatcherId) : undefined;
-  const workers = (route?.workerThreadIds ?? []).flatMap((id) => threadById.get(id) ?? []);
+  const workers = direct
+    ? (sent.dispatcherId ? [threadById.get(sent.dispatcherId)] : []).flatMap((t) => t ?? [])
+    : (route?.workerThreadIds ?? []).flatMap((id) => threadById.get(id) ?? []);
   const state: "sending" | "routing" | "asking" | "started" =
     workers.length > 0
       ? "started"
-      : !dispatcherId || !dispatcher || isBusy(dispatcher)
+      : direct
+        ? "sending"
+        : !dispatcherId || !dispatcher || isBusy(dispatcher)
         ? dispatcherId
           ? "routing"
           : "sending"
         : "asking";
   const heading = {
-    sending: "Sending to the dispatcher…",
+    sending: direct ? "Starting…" : "Sending to the dispatcher…",
     routing: "The dispatcher is picking a project and model…",
     asking: "The dispatcher has a question before it starts",
     started: workers.length > 1 ? `Started ${workers.length} threads` : "Started",
@@ -238,12 +247,17 @@ export function ComposeView({
   onOpen,
   focusRequest,
   dispatcherLabel,
+  dispatcherModel,
   projectName,
+  projectOptions,
 }: {
   dispatcherLabel: string | null;
+  /** The dispatcher's own provider and model: where the model picker starts. */
+  dispatcherModel: { providerId: string; model: string } | null;
   projectName: ReadonlyMap<string, string>;
-  /** Starts a dispatcher and resolves to its thread id. */
-  onDispatch: (text: string) => Promise<string>;
+  projectOptions: readonly { id: string; name: string }[];
+  /** Starts a dispatcher (or the work itself, with a model override) and resolves to its thread id. */
+  onDispatch: (input: DispatchInput) => Promise<string>;
   routes: readonly Route[];
   threadById: ReadonlyMap<string, PluginSidebarThread>;
   now: number;
@@ -254,6 +268,9 @@ export function ComposeView({
   const [sending, setSending] = useState(false);
   const [voiceActive, setVoiceActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Per visit, not remembered: a bypass shouldn't linger into the next task.
+  const [projectId, setProjectId] = useState("");
+  const [override, setOverride] = useState<NonNullable<DispatchInput["override"]> | null>(null);
   const [storedSent, setLastSent] = usePersistentState<LastSent | string | null>("last-dispatch", null);
   // Older versions stored just the id.
   const lastSent: LastSent | null =
@@ -271,11 +288,16 @@ export function ComposeView({
     setSending(true);
     setError(null);
     // Show the card at once; it fills in as the dispatcher starts and routes.
-    setLastSent({ dispatcherId: null, text: words });
+    const direct = !!override;
+    setLastSent({ dispatcherId: null, text: words, direct });
     setText("");
     try {
-      const threadId = await onDispatch(words);
-      setLastSent({ dispatcherId: threadId, text: words });
+      const threadId = await onDispatch({
+        text: words,
+        ...(projectId ? { projectId } : {}),
+        ...(override ? { override } : {}),
+      });
+      setLastSent({ dispatcherId: threadId, text: words, direct });
     } catch (cause) {
       setLastSent(null);
       setText(words);
@@ -291,7 +313,8 @@ export function ComposeView({
         <h2 className="text-2xl font-semibold tracking-tight text-foreground">What needs doing?</h2>
         <p className="mt-2 max-w-[56ch] text-sm leading-6 text-muted-foreground">
           Describe it the way you would to a teammate. A dispatcher finds the right project and model, then starts
-          the work. It lands in your inbox when it needs you.
+          the work. It lands in your inbox when it needs you. Already know the project? Pick it below; the dispatcher
+          still chooses the model. Pick a model and the work starts directly, with no dispatcher.
         </p>
 
         <form
@@ -322,17 +345,50 @@ export function ComposeView({
                 className="field-sizing-content max-h-[40vh] min-h-24 w-full resize-none bg-transparent text-[15px] leading-6 outline-none placeholder:text-muted-foreground/70"
               />
             </div>
-            <div className="flex items-center gap-3 px-3 pb-3 pt-2">
-              <span className="flex items-center gap-1.5 pl-1 text-xs text-muted-foreground">
-                <Icon name="workflow/send" className="size-3.5" />
-                Dispatcher
-                {dispatcherLabel ? <span className="opacity-80 max-sm:hidden">{dispatcherLabel}</span> : null}
-              </span>
-              <span className="ml-auto hidden text-xs text-muted-foreground sm:inline">
-                <kbd className="font-sans">↵</kbd> to send<span className="ml-3" /><kbd className="font-sans">⇧↵</kbd> new line
-              </span>
-              <Button type="submit" size="sm" disabled={!canSend} className="gap-1.5 rounded-lg">
-                {sending ? "Sending…" : "Dispatch"}
+            <div className="flex items-center gap-1 px-2.5 pb-2.5 pt-1.5">
+              <label className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-xs text-muted-foreground transition-colors duration-150 focus-within:ring-1 focus-within:ring-ring hover:bg-state-hover">
+                <Icon name="Folder" className="size-3.5 shrink-0" />
+                <span className="sr-only">Project</span>
+                <select
+                  value={projectId}
+                  onChange={(event) => setProjectId(event.target.value)}
+                  title={projectId ? "The dispatcher still picks the model" : "The dispatcher picks the project"}
+                  className="min-w-0 max-w-36 cursor-pointer truncate bg-transparent text-xs text-foreground outline-none"
+                >
+                  <option value="">{override ? "Personal" : "Auto project"}</option>
+                  {projectOptions.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {/* Always the real picker, showing the dispatcher's model until you choose one: one click opens it. */}
+              {override || dispatcherModel ? (
+                <span className="flex min-w-0 items-center gap-0.5">
+                  <ProviderModelPicker
+                    value={{ ...(override ?? dispatcherModel!), reasoningLevel: override?.reasoningLevel ?? "" }}
+                    onChange={(next) => {
+                      // The picker also reports its own default once the catalog loads; that isn't a choice.
+                      if (!override && next.providerId === dispatcherModel?.providerId && next.model === dispatcherModel.model) return;
+                      setOverride({ providerId: next.providerId, model: next.model, reasoningLevel: next.reasoningLevel || null });
+                    }}
+                  />
+                  {override ? (
+                    <button
+                      type="button"
+                      onClick={() => setOverride(null)}
+                      aria-label="Use the dispatcher instead"
+                      title="Use the dispatcher instead"
+                      className="cursor-pointer rounded-sm p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    >
+                      <Icon name="X" className="size-3.5" />
+                    </button>
+                  ) : null}
+                </span>
+              ) : null}
+              <Button type="submit" size="sm" disabled={!canSend} className="ml-auto shrink-0 gap-1.5 rounded-lg">
+                {sending ? "Sending…" : override ? "Start" : "Dispatch"}
                 <Icon name="ArrowUp" />
               </Button>
             </div>

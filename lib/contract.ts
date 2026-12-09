@@ -39,6 +39,18 @@ export type Route = z.infer<typeof routeSchema>;
 export const doneSchema = z.record(z.string(), z.number());
 export type DoneMap = z.infer<typeof doneSchema>;
 
+/** What the compose view sends: your words, plus an optional project and model override. */
+export const dispatchInputSchema = z.object({
+  text: z.string().trim().min(1).max(20000),
+  /** A project you already know; the dispatcher still routes, but doesn't reconsider the project. */
+  projectId: z.string().optional(),
+  /** Skips the dispatcher: starts the work directly with this provider and model. */
+  override: z
+    .object({ providerId: z.string().min(1), model: z.string().min(1), reasoningLevel: z.string().nullable() })
+    .optional(),
+});
+export type DispatchInput = z.infer<typeof dispatchInputSchema>;
+
 export const rpcContract = defineRpcContract({
   state: {
     input: z.null(),
@@ -59,7 +71,7 @@ export const rpcContract = defineRpcContract({
   /** Mark a root thread done (it leaves "Needs you"), or reopen it. */
   setDone: { input: z.object({ threadId: z.string(), done: z.boolean() }), output: z.object({ ok: z.literal(true) }) },
   dispatch: {
-    input: z.object({ text: z.string().trim().min(1).max(20000) }),
+    input: dispatchInputSchema,
     output: z.object({ threadId: z.string() }),
   },
 });
