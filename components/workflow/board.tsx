@@ -15,7 +15,7 @@ const PANEL_PATH = "workflow";
 /** The board's columns, in order, with the line each shows while empty. */
 const COLUMNS: ReadonlyArray<{ id: Column; title: string; empty: string }> = [
   { id: "needs-you", title: "Needs you", empty: "Nothing needs you." },
-  { id: "working", title: "Working", empty: "Nothing running." },
+  { id: "in-progress", title: "Working", empty: "Nothing running." },
   { id: "done", title: "Done", empty: "Nothing settled yet." },
 ];
 

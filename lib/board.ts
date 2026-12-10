@@ -1,8 +1,8 @@
 import type { SectionNote } from "./contract";
 import type { InboxItem } from "./inbox";
-import type { Workstream, Workstreams } from "./workstreams";
+import { statusOf, type Status, type Workstream, type Workstreams } from "./workstreams.ts";
 
-export type Column = "needs-you" | "working" | "done";
+export type Column = Status;
 export interface BoardCard {
   /** section id, or "workflow:loose" for threads in no workstream. */
   id: string;
@@ -18,13 +18,10 @@ export interface BoardCard {
 /** The loose pile is not a real bb section, so it needs an id of its own. */
 export const LOOSE_CARD = "workflow:loose";
 
-const columnOf = (needsYou: number, inProgress: number): Column =>
-  needsYou > 0 ? "needs-you" : inProgress > 0 ? "working" : "done";
-
 export function boardColumns(workstreams: Workstreams): Record<Column, BoardCard[]> {
-  const columns: Record<Column, BoardCard[]> = { "needs-you": [], working: [], done: [] };
+  const columns: Record<Column, BoardCard[]> = { "needs-you": [], "in-progress": [], done: [] };
   for (const w of workstreams.open) {
-    columns[columnOf(w.needsYou, w.inProgress)].push({
+    columns[statusOf(w.needsYou, w.inProgress)].push({
       id: w.section.id,
       name: w.section.name,
       ...(w.note ? { note: w.note } : {}),
@@ -34,13 +31,15 @@ export function boardColumns(workstreams: Workstreams): Record<Column, BoardCard
       workstream: w,
     });
   }
-  if (workstreams.loose.length > 0) {
-    const needsYou = workstreams.loose.filter((i) => i.group === "needs-you").length;
-    const inProgress = workstreams.loose.filter((i) => i.group === "in-progress").length;
-    columns[columnOf(needsYou, inProgress)].push({
+  // Done threads in no workstream stay off the board: nothing there to track.
+  const loose = workstreams.loose.filter((i) => i.group !== "done");
+  if (loose.length > 0) {
+    const needsYou = loose.filter((i) => i.group === "needs-you").length;
+    const inProgress = loose.filter((i) => i.group === "in-progress").length;
+    columns[statusOf(needsYou, inProgress)].push({
       id: LOOSE_CARD,
       name: "No workstream",
-      items: workstreams.loose,
+      items: loose,
       needsYou,
       inProgress,
       workstream: null,

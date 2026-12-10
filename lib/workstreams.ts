@@ -4,7 +4,7 @@
 //
 // - Items are the inbox's root items that aren't archived or still being
 //   dispatched (those keep their own strip). Threads in no workstream are
-//   listed only while they want something: done ones stay in the status layout.
+//   `loose`, done ones included.
 // - A workstream lists its items by what they need: Needs you, then In
 //   progress, then Done, newest first within each.
 // - "Settled": it had work and every item left is done or archived. The inbox
@@ -22,6 +22,8 @@ export interface Workstream {
   needsYou: number;
   inProgress: number;
   settled: boolean;
+  /** The latest activity in it, for the time on its row and for ordering. */
+  latestAt: number;
   /** A short muted note another plugin attached to this workstream's heading. */
   note?: SectionNote;
 }
@@ -29,8 +31,30 @@ export interface Workstream {
 export interface Workstreams {
   open: Workstream[];
   closed: Workstream[];
-  /** Items in no workstream that still want something (done ones stay in the status layout). */
+  /** Items in no workstream, whatever their status. */
   loose: InboxItem[];
+}
+
+/** Where a workstream sits: the most urgent status among its threads. */
+export type Status = "needs-you" | "in-progress" | "done";
+
+export const statusOf = (needsYou: number, inProgress: number): Status =>
+  needsYou > 0 ? "needs-you" : inProgress > 0 ? "in-progress" : "done";
+
+/** A row of the inbox's workstream layout: a whole workstream, or a thread in none. */
+export type StatusRow = { kind: "workstream"; workstream: Workstream } | { kind: "thread"; item: InboxItem };
+
+/** The workstream layout's sections: each open workstream in the status of its most urgent thread, loose threads in their own. Newest first. */
+export function statusSections(open: readonly Workstream[], loose: readonly InboxItem[]): Record<Status, StatusRow[]> {
+  const sections: Record<Status, StatusRow[]> = { "needs-you": [], "in-progress": [], done: [] };
+  const at = (row: StatusRow) => (row.kind === "workstream" ? row.workstream.latestAt : row.item.sortAt);
+  for (const workstream of open) {
+    sections[statusOf(workstream.needsYou, workstream.inProgress)].push({ kind: "workstream", workstream });
+  }
+  // buildWorkstreams leaves dispatching and archived items out of `loose`.
+  for (const item of loose) sections[item.group as Status].push({ kind: "thread", item });
+  for (const rows of Object.values(sections)) rows.sort((a, b) => at(b) - at(a));
+  return sections;
 }
 
 const ORDER: Record<Group, number> = { dispatching: 0, "needs-you": 1, "in-progress": 2, done: 3, archived: 4 };
@@ -54,7 +78,7 @@ export function buildWorkstreams(
       continue;
     }
     if (!home) {
-      if (item.group !== "done") loose.push(item);
+      loose.push(item);
       continue;
     }
     bySection.set(home, [...(bySection.get(home) ?? []), item]);
@@ -69,6 +93,7 @@ export function buildWorkstreams(
     const workstream: Workstream = {
       section,
       items: list,
+      latestAt: Math.max(section.updatedAt, ...list.map((i) => i.sortAt)),
       needsYou: list.filter((i) => i.group === "needs-you").length,
       inProgress: list.filter((i) => i.group === "in-progress").length,
       settled: (list.length > 0 || archivedIn.has(section.id)) && list.every((i) => i.group === "done"),
@@ -80,8 +105,7 @@ export function buildWorkstreams(
     else open.push(workstream);
   }
   // What needs you first, then what's moving, then the most recently touched.
-  const latest = (w: Workstream) => Math.max(w.section.updatedAt, ...w.items.map((i) => i.sortAt));
-  open.sort((a, b) => b.needsYou - a.needsYou || b.inProgress - a.inProgress || latest(b) - latest(a));
+  open.sort((a, b) => b.needsYou - a.needsYou || b.inProgress - a.inProgress || b.latestAt - a.latestAt);
   closed.sort((a, b) => (closedAt[b.section.id] ?? 0) - (closedAt[a.section.id] ?? 0));
   loose.sort((a, b) => ORDER[a.group] - ORDER[b.group] || b.sortAt - a.sortAt);
   return { open, closed, loose };
