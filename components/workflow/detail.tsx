@@ -178,6 +178,8 @@ export function Detail({
   onClose,
   onBack,
   dispatcherLabel,
+  workstream,
+  onOpenWorkstream,
 }: {
   /** The thread on screen: an inbox item, one of its sub-threads, or a dispatcher. */
   threadId: string;
@@ -199,6 +201,10 @@ export function Detail({
   onClose: () => void;
   /** On phones: back to the inbox list. Switches to the compact header. */
   onBack?: () => void;
+  /** The workstream this thread belongs to, if any. */
+  workstream: { id: string; name: string } | null;
+  /** Open a workstream's view. */
+  onOpenWorkstream: (sectionId: string) => void;
 }) {
   const navigate = useBbNavigate();
   const sdk = useSdk();
@@ -291,6 +297,14 @@ export function Detail({
               <Field label="Routed by">
                 <FieldLink onClick={() => onOpen(dispatchedBy)} title="Open the dispatcher that routed this">
                   <span className="truncate">Dispatcher</span>
+                </FieldLink>
+              </Field>
+            ) : null}
+            {onBack && workstream ? (
+              <Field label="Workstream">
+                <FieldLink onClick={() => onOpenWorkstream(workstream.id)} title="Open the workstream">
+                  <Icon name="Layers" className="size-3.5 shrink-0 opacity-70" />
+                  <span className="truncate">{workstream.name}</span>
                 </FieldLink>
               </Field>
             ) : null}
@@ -415,6 +429,20 @@ export function Detail({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="border-b border-[var(--border-seam)] px-6 pb-3.5 pt-4">
+        {workstream ? (
+          <div>
+            <button
+              type="button"
+              aria-label={`Back to ${workstream.name}`}
+              onClick={() => onOpenWorkstream(workstream.id)}
+              className="mb-1.5 -ml-1.5 inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors duration-150 hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              <Icon name="ChevronLeft" className="size-3.5" />
+              <Icon name="Layers" className="size-3.5 opacity-70" />
+              <span className="truncate">{workstream.name}</span>
+            </button>
+          </div>
+        ) : null}
         {/* Title and actions share a row while there's room; the actions wrap below a narrow title. */}
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
           {inboxHidden ? (

@@ -44,6 +44,8 @@ export const statusOf = (needsYou: number, inProgress: number): Status =>
 /** A row of the inbox's workstream layout: a whole workstream, or a thread in none. */
 export type StatusRow = { kind: "workstream"; workstream: Workstream } | { kind: "thread"; item: InboxItem };
 
+export const threadRows = (items: readonly InboxItem[]): StatusRow[] => items.map((item) => ({ kind: "thread", item }));
+
 /** The workstream layout's sections: each open workstream in the status of its most urgent thread, loose threads in their own. Newest first. */
 export function statusSections(open: readonly Workstream[], loose: readonly InboxItem[]): Record<Status, StatusRow[]> {
   const sections: Record<Status, StatusRow[]> = { "needs-you": [], "in-progress": [], done: [] };

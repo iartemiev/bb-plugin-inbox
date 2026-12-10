@@ -5,8 +5,10 @@
 // own thread menu (pin, rename, archive, Move to section…) with "Mark done" /
 // "Reopen" added. bb's own "Move to section" moves a thread between workstreams.
 //
-// The workstream layout swaps the status sections for one section per
-// workstream (bb's own thread sections), each headed by what its threads need.
+// The workstream layout keeps the same status sections, but each workstream
+// (one of bb's own thread sections) is a single row in the most urgent section
+// of its threads; clicking it opens the workstream's view. Threads in no
+// workstream stay ordinary rows.
 import { forwardRef, memo, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -36,8 +38,9 @@ import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import type { Group, InboxItem, Reason } from "@/lib/inbox";
 import type { PullRequest } from "@/lib/pull-requests";
-import { CLOSED_ID, LOOSE_ID, relativeTime, type InboxLayout, type VisibleWorkstreams } from "@/lib/use-workflow";
-import type { Workstream } from "@/lib/workstreams";
+import { relativeTime, type InboxLayout } from "@/lib/use-workflow";
+import { workstreamKey } from "@/lib/view";
+import { threadRows, type Status, type StatusRow, type Workstream } from "@/lib/workstreams";
 import { PrHoverCard } from "./pr-hover";
 
 export const GROUPS: ReadonlyArray<{ id: Group; title: string; empty: string }> = [
@@ -239,7 +242,7 @@ const InboxRow = memo(function InboxRow({
           type="button"
           role="option"
           aria-selected={selected}
-          data-thread-id={item.thread.id}
+          data-row-id={item.thread.id}
           tabIndex={selected ? 0 : -1}
           onClick={() => onSelect(item.thread.id)}
           className={cn(
@@ -312,7 +315,7 @@ const InboxRow = memo(function InboxRow({
   );
 });
 
-function Section({
+export function Section({
   title,
   count,
   more = false,
@@ -396,7 +399,7 @@ function Dispatching({
           <li key={item.thread.id}>
             <button
               type="button"
-              data-thread-id={item.thread.id}
+              data-row-id={item.thread.id}
               aria-current={item.thread.id === selectedId ? "true" : undefined}
               onClick={() => onSelect(item.thread.id)}
               className={cn(
@@ -486,94 +489,143 @@ export function Rollup({ needsYou, inProgress }: { needsYou: number; inProgress:
 const headerButton =
   "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[11px] transition-[opacity,color,background-color] duration-150 hover:bg-state-hover hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
 
-/**
- * The workstream layout: New workstream, a section per open workstream, then
- * threads in none, then the closed workstreams (names only, to reopen). A
- * settled workstream, one whose threads are all done, offers to close; any
- * workstream can be closed from its heading, after a confirmation.
- */
-function WorkstreamSections({
-  workstreams,
-  collapsed,
-  searching,
-  filtering,
-  loading,
-  onToggle,
-  onSetClosed,
-  onCreate,
-  rows,
+type ProviderInfo = { id: string; logoUrl?: string | null; displayName?: string };
+
+/** bb's agent providers by id, for the icon on each thread row. */
+export function useProviderById(): ReadonlyMap<string, ProviderInfo> {
+  const { providers } = useProviders();
+  return useMemo(() => new Map(providers.map((p) => [p.id, p])), [providers]);
+}
+
+const STATUS_COLOR: Record<Status, string> = {
+  "needs-you": "--attention",
+  "in-progress": "--timeline-accent",
+  done: "--muted-foreground",
+};
+
+/** A workstream as one inbox row: its name, note and counts, in the color of the section it sits in. */
+const WorkstreamRow = memo(function WorkstreamRow({
+  workstream,
+  status,
+  selected,
+  now,
+  onOpen,
 }: {
-  workstreams: VisibleWorkstreams;
-  collapsed: readonly string[];
-  searching: boolean;
-  filtering: boolean;
-  loading: boolean;
-  onToggle: (id: string) => void;
-  onSetClosed: (sectionId: string, closed: boolean) => void;
-  onCreate: (name: string) => Promise<unknown>;
-  rows: (list: readonly InboxItem[], label: string) => ReactNode;
+  workstream: Workstream;
+  status: Status;
+  selected: boolean;
+  now: number;
+  onOpen: (sectionId: string) => void;
 }) {
-  const isCollapsed = (id: string) => !searching && collapsed.includes(id);
+  const quiet = status === "done";
+  const color = STATUS_COLOR[status];
+  const { note } = workstream;
+  const hasCounts = workstream.needsYou + workstream.inProgress > 0;
   return (
-    <>
-      {filtering ? null : <NewWorkstream onCreate={onCreate} />}
-      {workstreams.open.map((w) => (
-        <Section
-          key={w.section.id}
-          title={w.section.name}
-          count={w.items.length}
-          collapsed={isCollapsed(w.section.id)}
-          onToggle={() => onToggle(w.section.id)}
-          note={w.note}
-          aside={
-            <>
-              <Rollup needsYou={w.needsYou} inProgress={w.inProgress} />
-              <CloseWorkstream workstream={w} onClose={() => onSetClosed(w.section.id, true)} />
-            </>
-          }
+    <li role="presentation">
+      <button
+        type="button"
+        role="option"
+        aria-selected={selected}
+        data-row-id={workstreamKey(workstream.section.id)}
+        tabIndex={selected ? 0 : -1}
+        onClick={() => onOpen(workstream.section.id)}
+        className={cn(
+          "grid w-full cursor-pointer grid-cols-[2rem_minmax(0,1fr)] items-center gap-x-3 rounded-xl px-2.5 py-2.5 text-left",
+          "transition-colors duration-150 hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+          selected && "bg-state-active hover:bg-state-active",
+        )}
+      >
+        <span
+          className="flex size-8 items-center justify-center rounded-lg"
+          style={{ background: quiet ? "var(--surface-recessed)" : tint(color) }}
         >
-          {w.items.length === 0 ? (
-            <p className="px-5 pb-2 pt-0.5 text-xs text-muted-foreground/80">No open threads.</p>
-          ) : (
-            rows(w.items, w.section.name)
-          )}
-        </Section>
-      ))}
-      {workstreams.loose.length > 0 || !filtering ? (
-        <Section
-          title="No workstream"
-          count={workstreams.loose.length}
-          collapsed={isCollapsed(LOOSE_ID)}
-          onToggle={() => onToggle(LOOSE_ID)}
-        >
-          {workstreams.loose.length === 0 ? (
-            <p className="px-5 pb-2 pt-0.5 text-xs text-muted-foreground/80">{loading ? "Loading…" : "Every thread has a workstream."}</p>
-          ) : (
-            rows(workstreams.loose, "No workstream")
-          )}
-        </Section>
-      ) : null}
-      {workstreams.closed.length > 0 ? (
-        <Section
-          title="Closed"
-          count={workstreams.closed.length}
-          collapsed={isCollapsed(CLOSED_ID)}
-          onToggle={() => onToggle(CLOSED_ID)}
-        >
-          <ul aria-label="Closed workstreams" className="flex flex-col gap-0.5 px-2">
-            {workstreams.closed.map((w) => (
-              <li key={w.section.id} className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] text-muted-foreground">
-                <Icon name="Layers" className="size-3.5 shrink-0 opacity-70" />
-                <span className="min-w-0 flex-1 truncate">{w.section.name}</span>
-                <button type="button" onClick={() => onSetClosed(w.section.id, false)} className={cn(headerButton, "text-muted-foreground")}>
-                  Reopen
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
-    </>
+          <Icon name="Layers" className="size-4" style={{ color: `var(${color})` }} />
+        </span>
+        <span className="min-w-0">
+          <span className="flex items-baseline gap-2">
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate text-[13.5px] leading-5",
+                status === "needs-you" ? "font-semibold text-foreground" : quiet ? "text-muted-foreground" : "text-foreground",
+              )}
+            >
+              {workstream.section.name}
+            </span>
+            <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{relativeTime(workstream.latestAt, now)}</span>
+          </span>
+          {note || hasCounts ? (
+            <span className="mt-1 flex min-w-0 items-center gap-2 text-xs leading-5">
+              {note ? (
+                <span className={cn("min-w-0 truncate", note.attention ? "text-[var(--destructive-text)]" : "text-muted-foreground")}>
+                  {note.text}
+                </span>
+              ) : null}
+              <Rollup needsYou={workstream.needsYou} inProgress={workstream.inProgress} />
+            </span>
+          ) : null}
+        </span>
+      </button>
+    </li>
+  );
+});
+
+/** A list of inbox rows: threads, and in the workstream layout, whole workstreams. */
+export function InboxRows({
+  rows,
+  label,
+  status,
+  selectedId,
+  now,
+  projectName,
+  providerById,
+  workstreamName,
+  onSelect,
+  onOpenWorkstream,
+  onSetDone,
+}: {
+  rows: readonly StatusRow[];
+  label: string;
+  /** The section the rows sit in; colors workstream rows. */
+  status: Status;
+  /** The selected row: a thread id, or `ws/<sectionId>` for a workstream. */
+  selectedId: string | null;
+  now: number;
+  projectName: ReadonlyMap<string, string>;
+  providerById: ReadonlyMap<string, ProviderInfo>;
+  /** Show each thread's workstream under its title (the status layout). */
+  workstreamName?: ReadonlyMap<string, string>;
+  onSelect: (threadId: string) => void;
+  onOpenWorkstream: (sectionId: string) => void;
+  onSetDone: (item: InboxItem, done: boolean) => void;
+}) {
+  return (
+    <ul role="listbox" aria-label={label} className="flex flex-col gap-0.5 px-2">
+      {rows.map((row) =>
+        row.kind === "workstream" ? (
+          <WorkstreamRow
+            key={workstreamKey(row.workstream.section.id)}
+            workstream={row.workstream}
+            status={status}
+            selected={selectedId === workstreamKey(row.workstream.section.id)}
+            now={now}
+            onOpen={onOpenWorkstream}
+          />
+        ) : (
+          <InboxRow
+            key={row.item.thread.id}
+            item={row.item}
+            selected={row.item.thread.id === selectedId}
+            now={now}
+            project={projectName.get(row.item.thread.projectId)}
+            provider={providerById.get(row.item.thread.providerId) ?? { id: row.item.thread.providerId }}
+            workstream={row.item.thread.sectionId ? workstreamName?.get(row.item.thread.sectionId) : undefined}
+            onSelect={onSelect}
+            onSetDone={onSetDone}
+          />
+        ),
+      )}
+    </ul>
   );
 }
 
@@ -697,12 +749,14 @@ export const InboxPane = forwardRef<
     searchRef: React.RefObject<HTMLInputElement | null>;
     projectFilter: string | null;
     onProjectFilterChange: (projectId: string | null) => void;
+    /** The selected row: a thread id, or `ws/<sectionId>` for a workstream. */
     selectedId: string | null;
     projectName: ReadonlyMap<string, string>;
     now: number;
     collapsedGroups: readonly Group[];
     onToggleGroup: (group: Group) => void;
     onSelect: (threadId: string) => void;
+    onOpenWorkstream: (sectionId: string) => void;
     onSetDone: (item: InboxItem, done: boolean) => void;
     onCompose: () => void;
     composing: boolean;
@@ -717,10 +771,11 @@ export const InboxPane = forwardRef<
     archivedMore: { loading: boolean; load: () => void } | null;
     layout: InboxLayout;
     onLayoutChange: (layout: InboxLayout) => void;
-    workstreams: VisibleWorkstreams;
+    workstreamSections: Record<Status, StatusRow[]>;
+    closedWorkstreams: readonly Workstream[];
     workstreamOptions: readonly WorkstreamOption[];
-    collapsedWorkstreams: readonly string[];
-    onToggleWorkstream: (id: string) => void;
+    closedOpen: boolean;
+    onToggleClosed: () => void;
     onSetClosed: (sectionId: string, closed: boolean) => void;
     onCreateWorkstream: (name: string) => Promise<unknown>;
   }
@@ -731,25 +786,22 @@ export const InboxPane = forwardRef<
     [props.workstreamOptions],
   );
   const byWorkstream = props.layout === "workstreams";
-  const rows = (list: readonly InboxItem[], label: string) => (
-    <ul role="listbox" aria-label={label} className="flex flex-col gap-0.5 px-2">
-      {list.map((item) => (
-        <InboxRow
-          key={item.thread.id}
-          item={item}
-          selected={item.thread.id === selectedId}
-          now={now}
-          project={projectName.get(item.thread.projectId)}
-          provider={providerById.get(item.thread.providerId) ?? { id: item.thread.providerId }}
-          workstream={byWorkstream || !item.thread.sectionId ? undefined : workstreamName.get(item.thread.sectionId)}
-          onSelect={props.onSelect}
-          onSetDone={props.onSetDone}
-        />
-      ))}
-    </ul>
+  const providerById = useProviderById();
+  const rows = (list: readonly StatusRow[], label: string, status: Status) => (
+    <InboxRows
+      rows={list}
+      label={label}
+      status={status}
+      selectedId={selectedId}
+      now={now}
+      projectName={projectName}
+      providerById={providerById}
+      workstreamName={byWorkstream ? undefined : workstreamName}
+      onSelect={props.onSelect}
+      onOpenWorkstream={props.onOpenWorkstream}
+      onSetDone={props.onSetDone}
+    />
   );
-  const { providers } = useProviders();
-  const providerById = useMemo(() => new Map(providers.map((p) => [p.id, p])), [providers]);
   const byGroup = useMemo(() => {
     const by: Record<Group, InboxItem[]> = { dispatching: [], "needs-you": [], "in-progress": [], done: [], archived: [] };
     for (const item of items) by[item.group].push(item);
@@ -854,17 +906,49 @@ export const InboxPane = forwardRef<
         {filtering && items.length === 0 ? (
           <p className="px-5 py-6 text-sm text-muted-foreground">Nothing matches.</p>
         ) : byWorkstream ? (
-          <WorkstreamSections
-            workstreams={props.workstreams}
-            collapsed={props.collapsedWorkstreams}
-            searching={query.trim().length > 0}
-            filtering={filtering}
-            loading={props.loading}
-            onToggle={props.onToggleWorkstream}
-            onSetClosed={props.onSetClosed}
-            onCreate={props.onCreateWorkstream}
-            rows={rows}
-          />
+          <>
+            {filtering ? null : <NewWorkstream onCreate={props.onCreateWorkstream} />}
+            {GROUPS.slice(0, 3).map((group) => {
+              const status = group.id as Status;
+              const list = props.workstreamSections[status];
+              if (filtering && list.length === 0) return null;
+              return (
+                <Section
+                  key={group.id}
+                  title={group.title}
+                  count={list.length}
+                  collapsed={!query.trim() && props.collapsedGroups.includes(group.id)}
+                  onToggle={() => props.onToggleGroup(group.id)}
+                >
+                  {list.length === 0 ? (
+                    <p className="px-5 pb-2 pt-0.5 text-xs text-muted-foreground/80">{props.loading ? "Loading…" : group.empty}</p>
+                  ) : (
+                    rows(list, group.title, status)
+                  )}
+                </Section>
+              );
+            })}
+            {props.closedWorkstreams.length > 0 ? (
+              <Section
+                title="Closed"
+                count={props.closedWorkstreams.length}
+                collapsed={!props.closedOpen}
+                onToggle={props.onToggleClosed}
+              >
+                <ul aria-label="Closed workstreams" className="flex flex-col gap-0.5 px-2">
+                  {props.closedWorkstreams.map((w) => (
+                    <li key={w.section.id} className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] text-muted-foreground">
+                      <Icon name="Layers" className="size-3.5 shrink-0 opacity-70" />
+                      <span className="min-w-0 flex-1 truncate">{w.section.name}</span>
+                      <button type="button" onClick={() => props.onSetClosed(w.section.id, false)} className={cn(headerButton, "text-muted-foreground")}>
+                        Reopen
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </Section>
+            ) : null}
+          </>
         ) : (
           GROUPS.map((group) => {
             const list = byGroup[group.id];
@@ -884,7 +968,7 @@ export const InboxPane = forwardRef<
                     {props.loading ? "Loading…" : group.empty}
                   </p>
                 ) : (
-                  rows(list, group.title)
+                  rows(threadRows(list), group.title, group.id as Status)
                 )}
                 {group.id === "archived" && props.archivedMore ? (
                   <button

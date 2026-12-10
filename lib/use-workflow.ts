@@ -19,7 +19,8 @@ import {
   type rpcContract,
 } from "./contract";
 import { buildInbox, buildLineage, treePullRequests, type Group, type InboxItem } from "./inbox";
-import { buildWorkstreams, type Workstream, type Workstreams } from "./workstreams";
+import { buildWorkstreams, statusSections, type Status, type Workstream, type Workstreams } from "./workstreams";
+import { workstreamKey } from "./view";
 import { usePullRequests } from "./pull-requests";
 
 /** The plugin's own state: dispatcher hand-offs, what you've marked done and the workstreams you closed. */
@@ -277,12 +278,9 @@ export function isTyping(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && !!target.closest("input, textarea, select, [contenteditable='true'], [contenteditable='']");
 }
 
-/** The collapse key of the workstream view's "No workstream" and "Closed" sections. */
-export const LOOSE_ID = "workflow:loose";
-export const CLOSED_ID = "workflow:closed";
-
 /** Section order below the Dispatching strip, as the inbox draws them. */
 const SECTION_ORDER: readonly Group[] = ["needs-you", "in-progress", "done", "archived"];
+const STATUS_ORDER: readonly Status[] = ["needs-you", "in-progress", "done"];
 
 /** How the inbox is laid out: by what each thread needs, or by workstream. */
 export type InboxLayout = "status" | "workstreams";
@@ -296,12 +294,13 @@ export interface VisibleWorkstreams {
 
 /**
  * The inbox list's own state: layout, search, project filter and collapsed
- * sections (remembered), and the items they leave, in on-screen order for J/K.
+ * sections (remembered), and the rows they leave, in on-screen order for J/K.
+ * Rows are keyed by thread id, or `ws/<sectionId>` for a workstream's row.
  * The page and the sidebar inbox each hold one.
  */
 export function useInboxList(items: readonly InboxItem[], projectName: ReadonlyMap<string, string>, workstreams: Workstreams) {
   const [layout, setLayout] = usePersistentState<InboxLayout>("layout", "status");
-  const [collapsedWorkstreams, setCollapsedWorkstreams] = usePersistentState<string[]>("collapsed-workstreams", [CLOSED_ID]);
+  const [closedOpen, setClosedOpen] = usePersistentState("closed-open", false);
   const [storedCollapsed, setCollapsedGroups] = usePersistentState<Group[]>("collapsed-groups", []);
   // Archived starts collapsed, so it has its own flag (opening it is the exception).
   const [archivedOpen, setArchivedOpen] = usePersistentState("archived-open", false);
@@ -339,27 +338,34 @@ export function useInboxList(items: readonly InboxItem[], projectName: ReadonlyM
       loose: workstreams.loose.filter((i) => shown.has(i)),
     };
   }, [visible, workstreams, query, activeProject]);
+  const workstreamSections = useMemo(
+    () => statusSections(visibleWorkstreams.open, visibleWorkstreams.loose),
+    [visibleWorkstreams],
+  );
 
   // Keyboard order follows what's on screen: section order, collapsed sections skipped.
   const ordered = useMemo(() => {
     const searching = query.trim().length > 0;
-    const dispatching = visible.filter((i) => i.group === "dispatching");
+    const dispatching = visible.filter((i) => i.group === "dispatching").map((i) => i.thread.id);
     if (layout === "workstreams") {
-      const open = (id: string) => searching || !collapsedWorkstreams.includes(id);
       return dispatching.concat(
-        visibleWorkstreams.open.flatMap((w) => (open(w.section.id) ? w.items : [])),
-        open(LOOSE_ID) ? visibleWorkstreams.loose : [],
+        STATUS_ORDER.flatMap((g) =>
+          !searching && collapsedGroups.includes(g)
+            ? []
+            : workstreamSections[g].map((row) =>
+                row.kind === "workstream" ? workstreamKey(row.workstream.section.id) : row.item.thread.id,
+              ),
+        ),
       );
     }
     return dispatching.concat(
-      SECTION_ORDER.flatMap((g) => (!searching && collapsedGroups.includes(g) ? [] : visible.filter((i) => i.group === g))),
+      SECTION_ORDER.flatMap((g) =>
+        !searching && collapsedGroups.includes(g) ? [] : visible.filter((i) => i.group === g).map((i) => i.thread.id),
+      ),
     );
-  }, [visible, collapsedGroups, query, layout, visibleWorkstreams, collapsedWorkstreams]);
+  }, [visible, collapsedGroups, query, layout, workstreamSections]);
 
-  const toggleWorkstream = useCallback(
-    (id: string) => setCollapsedWorkstreams((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])),
-    [setCollapsedWorkstreams],
-  );
+  const toggleClosed = useCallback(() => setClosedOpen((open) => !open), [setClosedOpen]);
 
   const toggleGroup = useCallback(
     (group: Group) =>
@@ -380,9 +386,10 @@ export function useInboxList(items: readonly InboxItem[], projectName: ReadonlyM
     ordered,
     layout,
     setLayout,
-    visibleWorkstreams,
-    collapsedWorkstreams,
-    toggleWorkstream,
+    workstreamSections,
+    closedWorkstreams: visibleWorkstreams.closed,
+    closedOpen,
+    toggleClosed,
   };
 }
 
@@ -391,10 +398,11 @@ export function workstreamPaneProps(inbox: ReturnType<typeof useInbox>, list: Re
   return {
     layout: list.layout,
     onLayoutChange: list.setLayout,
-    workstreams: list.visibleWorkstreams,
+    workstreamSections: list.workstreamSections,
+    closedWorkstreams: list.closedWorkstreams,
     workstreamOptions: inbox.workstreamOptions,
-    collapsedWorkstreams: list.collapsedWorkstreams,
-    onToggleWorkstream: list.toggleWorkstream,
+    closedOpen: list.closedOpen,
+    onToggleClosed: list.toggleClosed,
     onSetClosed: (sectionId: string, closed: boolean) => void inbox.setClosed(sectionId, closed),
     onCreateWorkstream: inbox.createWorkstream,
   };

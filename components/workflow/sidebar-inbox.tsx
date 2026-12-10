@@ -9,6 +9,7 @@ import { useBbNavigate, type PluginThreadListProps } from "@get-bb/plugin-sdk/ap
 import { sidebarInbox, useSidebarInbox } from "@/lib/sidebar-inbox";
 import { useInbox, useInboxList, useNow, workstreamPaneProps } from "@/lib/use-workflow";
 import type { InboxItem } from "@/lib/inbox";
+import { parseView, workstreamKey } from "@/lib/view";
 import { InboxPane } from "./inbox";
 
 const PANEL_PATH = "workflow";
@@ -23,15 +24,22 @@ export function SidebarInbox({ activeThreadId, onNavigate }: PluginThreadListPro
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => sidebarInbox.mount(), []);
 
-  // Highlight what's open: the Workflow page's thread, else bb's own thread route.
+  // Highlight what's open: the Workflow page's workstream or thread, else bb's own thread route.
+  const openWorkstream = parseView(view).kind === "workstream" ? view : null;
   const openId = view || activeThreadId;
-  const selected = openId
-    ? (items.find((i) => i.thread.id === openId) ?? items.find((i) => i.descendants.some((d) => d.id === openId)))
-    : undefined;
+  const selected =
+    openId && !openWorkstream
+      ? (items.find((i) => i.thread.id === openId) ?? items.find((i) => i.descendants.some((d) => d.id === openId)))
+      : undefined;
 
   const open = (threadId: string) => {
     if (openIn === "native") navigate.toThread(threadId);
     else navigate.toPluginPanel(PANEL_PATH, { subPath: threadId });
+    onNavigate();
+  };
+  // bb's own thread view can't show a workstream, so these always open our page.
+  const openWorkstreamView = (sectionId: string) => {
+    navigate.toPluginPanel(PANEL_PATH, { subPath: workstreamKey(sectionId) });
     onNavigate();
   };
   const compose = () => {
@@ -49,12 +57,13 @@ export function SidebarInbox({ activeThreadId, onNavigate }: PluginThreadListPro
       query={list.query}
       onQueryChange={list.setQuery}
       searchRef={searchRef}
-      selectedId={selected?.thread.id ?? null}
+      selectedId={openWorkstream ?? selected?.thread.id ?? null}
       projectName={projectName}
       now={now}
       collapsedGroups={list.collapsedGroups}
       onToggleGroup={list.toggleGroup}
       onSelect={open}
+      onOpenWorkstream={openWorkstreamView}
       onSetDone={markDone}
       onCompose={compose}
       composing={false}
