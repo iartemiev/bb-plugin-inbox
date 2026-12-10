@@ -32,6 +32,8 @@ export const routeSchema = z.object({
   /** Threads this dispatcher started, in order. */
   workerThreadIds: z.array(z.string()),
   createdAt: z.number(),
+  /** The workstream (bb thread section) the request was filed under; its workers join it. */
+  sectionId: z.string().optional(),
 });
 export type Route = z.infer<typeof routeSchema>;
 
@@ -65,6 +67,10 @@ export const dispatchInputSchema = z.object({
     .optional(),
   /** Pasted or dropped files, already uploaded; they travel with the delegation. */
   attachments: z.array(attachmentSchema).max(10).default([]),
+  /** File the work under a workstream: an existing one, or a new one by name. Without it the dispatcher decides. */
+  workstream: z
+    .union([z.object({ sectionId: z.string().min(1) }), z.object({ name: z.string().trim().min(1).max(200) })])
+    .optional(),
 });
 export type DispatchInput = z.infer<typeof dispatchInputSchema>;
 

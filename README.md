@@ -17,6 +17,16 @@ A bb plugin page for delegating work and keeping track of it.
   project. "Choose model" skips the dispatcher: the work starts directly in
   the chosen project (Personal if none) with that provider and model, as a
   normal thread that shows up in the inbox like any other.
+- **Workstreams**: group threads by what they're for ("Verse", "Passkeys").
+  A workstream is one of bb's own thread sections, so `bb thread section`
+  and `--section` on `bb thread spawn` / `update` manage them too. The layers
+  button in the inbox header switches to one section per workstream, each
+  headed by what its threads need ("2 need you · 1 working"). Move a thread
+  from its row menu. New task has a workstream picker: Auto lets the
+  dispatcher file the work (or send it to a thread already in that
+  workstream), or pick one, or name a new one. Close a workstream from its
+  heading. Once everything in it is done, the heading offers Close. A new
+  thread or reply in a closed workstream reopens it.
 - **Images**: paste or drop screenshots (or files) onto the New task box. They
   upload through bb's attachment pipeline and travel with the delegation, so
   the worker thread sees the image. The dispatcher passes them on with

@@ -290,6 +290,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
                 onDispatch={dispatch}
                 projectName={projectName}
                 projectOptions={projectOptions}
+                workstreamOptions={workstreamOptions}
                 routes={routes}
                 threadById={threadById}
                 now={now}
@@ -374,6 +375,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
               onDispatch={dispatch}
               projectName={projectName}
               projectOptions={projectOptions}
+              workstreamOptions={workstreamOptions}
               routes={routes}
               threadById={threadById}
               now={now}

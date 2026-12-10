@@ -26,6 +26,7 @@ import {
   rpcContract,
   type Attachment,
   type ClosedMap,
+  type DispatchInput,
   type DispatcherConfig,
   type DoneMap,
   type Route,
@@ -53,8 +54,9 @@ export const DEFAULT_DISPATCHER_INSTRUCTIONS = `You are a dispatcher in bb. The 
 1. Find where it belongs. \`bb project list\` shows the projects (each maps to a repository). Use the Personal project for work that isn't tied to a repository.
 2. Take a short look so you understand the scope: the code, tickets, PRs or links it mentions. Don't edit files, commit or start implementing.
 3. Choose who should do it. \`bb provider list\` shows the agent providers, and \`bb provider models <provider>\` shows each provider's models. Pick what fits the work.
-4. Start it with \`bb thread spawn\` as a root thread (no --parent-self or --parent-thread), in that project, with --provider and --model and a self-contained prompt file: the user's request verbatim, then what you found. Use \`--new-environment worktree\` when the work will change code in a repository. If the work clearly splits into independent pieces, you may start more than one thread.
-5. Reply with one short line per thread you started, naming each as @thread:<id>, then stop.
+4. File it under a workstream. Workstreams are bb thread sections: \`bb thread section list\` shows them, and \`bb thread list --section <id>\` shows a workstream's threads. If the user named a workstream, use it. Otherwise use the one the work clearly belongs to, or none when nothing fits. Don't create workstreams yourself unless the user asked for one.
+5. Start it with \`bb thread spawn\` as a root thread (no --parent-self or --parent-thread), in that project, with --provider and --model, \`--section <id>\` when it has a workstream, and a self-contained prompt file: the user's request verbatim, then what you found. Use \`--new-environment worktree\` when the work will change code in a repository. If the work clearly splits into independent pieces, you may start more than one thread. If it clearly continues a thread already in that workstream, send it there with \`bb thread tell <id>\` instead of starting a new one.
+6. Reply with one short line per thread you started or messaged, naming each as @thread:<id>, then stop.
 
 If the message has attachments, pass each one to the thread you start with the matching \`--image <path>\` or \`--file <path>\` flag.
 
@@ -127,6 +129,19 @@ export default async function plugin(bb: BbPluginApi) {
     bb.realtime.publish(ROUTES_CHANGED, null);
   }
 
+  /** The section a dispatch files its work under: an existing one, or one made (or found) by name. */
+  async function resolveWorkstream(input: DispatchInput["workstream"]) {
+    if (!input) return null;
+    const sections = await bb.sdk.threadSections.list();
+    if ("sectionId" in input) {
+      const section = sections.find((s) => s.id === input.sectionId);
+      if (!section) throw new Error("That workstream no longer exists.");
+      return section;
+    }
+    const name = input.name.trim();
+    return sections.find((s) => s.name.toLowerCase() === name.toLowerCase()) ?? (await bb.sdk.threadSections.create({ name }));
+  }
+
   // One-time backfill: dispatchers that handed off before we hid them are still
   // visible in bb's active and archived lists. Hide those once; later unhiding
   // one on purpose sticks.
@@ -176,6 +191,17 @@ export default async function plugin(bb: BbPluginApi) {
     const fresh = [...new Set(started)].filter((id) => id !== thread.id && !route.workerThreadIds.includes(id));
     if (!fresh.length) return; // No hand-off: it's asking you something, so it stays in the inbox.
     await save({ ...route, workerThreadIds: [...route.workerThreadIds, ...fresh] });
+    // A request filed under a workstream: its workers join it, unless the
+    // dispatcher already put one somewhere (or sent the work to a thread that has a home).
+    if (route.sectionId) {
+      const workers = await bb.sdk.threads.list({ threadIds: fresh, includeHidden: true, limit: fresh.length }).catch(() => []);
+      for (const worker of workers) {
+        if (worker.sectionId || worker.parentThreadId) continue;
+        await bb.sdk.threads
+          .update({ threadId: worker.id, sectionId: route.sectionId })
+          .catch((cause) => bb.log.warn(`file ${worker.id} under ${route.sectionId}: ${cause}`));
+      }
+    }
     // Handed off: hide the dispatcher, then archive it, so it leaves bb's lists
     // (both active and archived) while staying addressable by id. Its workers
     // link back to it from their thread view, and a hidden thread's chat opens.
@@ -220,10 +246,11 @@ export default async function plugin(bb: BbPluginApi) {
       await saveClosed();
       return { ok: true as const };
     },
-    dispatch: async ({ text, projectId, override, attachments }) => {
+    dispatch: async ({ text, projectId, override, attachments, workstream }) => {
       const projects = await bb.sdk.projects.list({ includePersonal: true });
       const chosen = projectId ? projects.find((p) => p.id === projectId) : undefined;
       if (projectId && !chosen) throw new Error("That project no longer exists.");
+      const section = await resolveWorkstream(workstream);
       // A direct start is an ordinary root thread: bb's thread list already
       // shows it in the inbox, so there is no dispatcher and no route to record.
       if (override) {
@@ -235,6 +262,7 @@ export default async function plugin(bb: BbPluginApi) {
           ...(override.reasoningLevel ? { reasoningLevel: override.reasoningLevel } : {}),
           permissionMode: "full",
           visibility: "visible",
+          ...(section ? { sectionId: section.id } : {}),
           ...promptFor(text, attachments),
         });
         return { threadId: thread.id };
@@ -243,6 +271,9 @@ export default async function plugin(bb: BbPluginApi) {
       let prompt = chosen
         ? `${text}\n\n---\nThe user chose the "${chosen.name}" project (${chosen.id}) for this. Use it and don't reconsider the project. You still choose the provider and model.`
         : text;
+      if (section) {
+        prompt += `\n\n---\nThe user filed this under the "${section.name}" workstream (section ${section.id}). Use it and don't reconsider the workstream.`;
+      }
       // The worker starts in a project only the dispatcher knows, so the files must be handed on by path.
       if (attachments.length > 0) {
         prompt += `\n\n---\nThe user attached: ${attachments.map((a) => `${a.type === "localImage" ? "--image" : "--file"} ${a.path}`).join(", ")}`;
@@ -259,7 +290,12 @@ export default async function plugin(bb: BbPluginApi) {
         ...promptFor(prompt, attachments),
         pluginMetadata: { workflow: "dispatcher" },
       });
-      await save({ dispatcherThreadId: thread.id, workerThreadIds: [], createdAt: Date.now() });
+      await save({
+        dispatcherThreadId: thread.id,
+        workerThreadIds: [],
+        createdAt: Date.now(),
+        ...(section ? { sectionId: section.id } : {}),
+      });
       return { threadId: thread.id };
     },
   });

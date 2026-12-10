@@ -248,6 +248,9 @@ function JustSent({
   );
 }
 
+/** The workstream picker's "New workstream…" entry. */
+const NEW_WORKSTREAM = "workflow:new";
+
 export function ComposeView({
   onDispatch,
   routes,
@@ -259,12 +262,15 @@ export function ComposeView({
   dispatcherModel,
   projectName,
   projectOptions,
+  workstreamOptions,
 }: {
   dispatcherLabel: string | null;
   /** The dispatcher's own provider and model: where the model picker starts. */
   dispatcherModel: { providerId: string; model: string } | null;
   projectName: ReadonlyMap<string, string>;
   projectOptions: readonly { id: string; name: string }[];
+  /** Workstreams to file the work under, open ones first. */
+  workstreamOptions: readonly { id: string; name: string }[];
   /** Starts a dispatcher (or the work itself, with a model override) and resolves to its thread id. */
   onDispatch: (input: DispatchInput) => Promise<string>;
   routes: readonly Route[];
@@ -279,6 +285,9 @@ export function ComposeView({
   const [error, setError] = useState<string | null>(null);
   // Per visit, not remembered: a bypass shouldn't linger into the next task.
   const [projectId, setProjectId] = useState("");
+  // A workstream id, NEW_WORKSTREAM (with a name typed beside it), or "" to let the dispatcher decide.
+  const [workstreamId, setWorkstreamId] = useState("");
+  const [newWorkstream, setNewWorkstream] = useState("");
   const [override, setOverride] = useState<NonNullable<DispatchInput["override"]> | null>(null);
   const [storedSent, setLastSent] = usePersistentState<LastSent | string | null>("last-dispatch", null);
   // Older versions stored just the id.
@@ -339,7 +348,20 @@ export function ComposeView({
     boxRef.current?.querySelector("textarea")?.focus();
   }, [focusRequest]);
 
-  const canSend = text.trim().length > 0 && !sending && !voiceActive && uploading === 0;
+  const workstream: DispatchInput["workstream"] =
+    workstreamId === NEW_WORKSTREAM
+      ? newWorkstream.trim()
+        ? { name: newWorkstream.trim() }
+        : undefined
+      : workstreamId
+        ? { sectionId: workstreamId }
+        : undefined;
+  const canSend =
+    text.trim().length > 0 &&
+    !sending &&
+    !voiceActive &&
+    uploading === 0 &&
+    (workstreamId !== NEW_WORKSTREAM || newWorkstream.trim().length > 0);
   const send = async () => {
     if (!canSend) return;
     const words = text.trim();
@@ -354,8 +376,13 @@ export function ComposeView({
         text: words,
         ...(projectId ? { projectId } : {}),
         ...(override ? { override } : {}),
+        ...(workstream ? { workstream } : {}),
         attachments: attachments.flatMap((a) => a.uploaded ?? []),
       });
+      if (workstreamId === NEW_WORKSTREAM) {
+        setWorkstreamId("");
+        setNewWorkstream("");
+      }
       dropAttachments(attachments);
       setAttachments([]);
       setLastSent({ dispatcherId: threadId, text: words, direct });
@@ -483,6 +510,34 @@ export function ComposeView({
                   ))}
                 </select>
               </label>
+              <label className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-xs text-muted-foreground transition-colors duration-150 focus-within:ring-1 focus-within:ring-ring hover:bg-state-hover">
+                <Icon name="Layers" className="size-3.5 shrink-0" />
+                <span className="sr-only">Workstream</span>
+                <select
+                  value={workstreamId}
+                  onChange={(event) => setWorkstreamId(event.target.value)}
+                  title={workstreamId ? "The work joins this workstream" : override ? "The work joins no workstream" : "The dispatcher picks a workstream, if one fits"}
+                  className="min-w-0 max-w-36 cursor-pointer truncate bg-transparent text-xs text-foreground outline-none"
+                >
+                  <option value="">{override ? "No workstream" : "Auto workstream"}</option>
+                  {workstreamOptions.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+                  <option value={NEW_WORKSTREAM}>New workstream…</option>
+                </select>
+              </label>
+              {workstreamId === NEW_WORKSTREAM ? (
+                <input
+                  autoFocus
+                  value={newWorkstream}
+                  onChange={(event) => setNewWorkstream(event.target.value)}
+                  placeholder="Name"
+                  aria-label="New workstream name"
+                  className="h-6 w-28 min-w-0 rounded-md border border-[var(--border-seam)] bg-background/70 px-1.5 text-xs outline-none placeholder:text-muted-foreground focus:border-[var(--input)]"
+                />
+              ) : null}
               {/* Always the real picker, showing the dispatcher's model until you choose one: one click opens it. */}
               {override || dispatcherModel ? (
                 <span className="flex min-w-0 items-center gap-0.5">
