@@ -27,6 +27,11 @@ A bb plugin page for delegating work and keeping track of it.
   workstream), or pick one, or name a new one. Close a workstream from its
   heading. Once everything in it is done, the heading offers Close. A new
   thread or reply in a closed workstream reopens it.
+- **Board**: a second page, next to Workflow, with every open workstream as a
+  card in Needs you, Working or Done: the most urgent column of its threads.
+  A card shows the workstream's note, its counts and one line per thread
+  (click to open it on the Workflow page). A settled card offers Close. Threads
+  in no workstream make one "No workstream" card.
 - **Images**: paste or drop screenshots (or files) onto the New task box. They
   upload through bb's attachment pipeline and travel with the delegation, so
   the worker thread sees the image. The dispatcher passes them on with
