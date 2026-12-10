@@ -7,19 +7,30 @@ import {
   useRpc,
   useSdk,
 } from "@get-bb/plugin-sdk/app";
-import { PRS_CHANGED, ROUTES_CHANGED, type DispatchInput, type DoneMap, type Route, type ThreadPullRequest, type rpcContract } from "./contract";
+import {
+  PRS_CHANGED,
+  ROUTES_CHANGED,
+  type ClosedMap,
+  type DispatchInput,
+  type DoneMap,
+  type Route,
+  type ThreadPullRequest,
+  type rpcContract,
+} from "./contract";
 import { buildInbox, buildLineage, treePullRequests, type Group, type InboxItem } from "./inbox";
+import { buildWorkstreams, type Workstream, type Workstreams } from "./workstreams";
 import { usePullRequests } from "./pull-requests";
 
-/** The plugin's own state: dispatcher hand-offs and what you've marked done. */
+/** The plugin's own state: dispatcher hand-offs, what you've marked done and the workstreams you closed. */
 function useWorkflowState() {
   const rpc = useRpc<typeof rpcContract>();
   const sdk = useSdk();
   const [state, setState] = useState<{
     routes: readonly Route[];
     done: DoneMap;
+    closed: ClosedMap;
     dispatcher: { providerId: string; model: string } | null;
-  }>({ routes: [], done: {}, dispatcher: null });
+  }>({ routes: [], done: {}, closed: {}, dispatcher: null });
   const refetch = useCallback(() => {
     rpc.call("state", null).then(setState, () => {});
   }, [rpc]);
@@ -41,11 +52,23 @@ function useWorkflowState() {
     },
     [rpc, sdk],
   );
+  const setClosed = useCallback(
+    async (sectionId: string, closed: boolean) => {
+      setState((s) => {
+        const next = { ...s.closed };
+        if (closed) next[sectionId] = Date.now();
+        else delete next[sectionId];
+        return { ...s, closed: next };
+      });
+      await rpc.call("setClosed", { sectionId, closed });
+    },
+    [rpc],
+  );
   const dispatch = useCallback(
     async (input: DispatchInput) => (await rpc.call("dispatch", input)).threadId,
     [rpc],
   );
-  return { ...state, setDone, dispatch };
+  return { ...state, setDone, setClosed, dispatch };
 }
 
 /** How often open PRs are re-read, so reviews and merges show up without a new turn. */
@@ -111,8 +134,9 @@ const LIFECYCLES = { experimental_lifecycles: ["active", "archived"] } as const;
 
 export function useInbox() {
   // Archived threads too: they fill the Archived section, a page at a time.
-  const { threads, projects, status, experimental_archived: archived } = useSidebarThreads(LIFECYCLES);
-  const { routes, done, dispatcher, setDone, dispatch } = useWorkflowState();
+  const { threads, projects, sections, status, experimental_archived: archived } = useSidebarThreads(LIFECYCLES);
+  const { routes, done, closed, dispatcher, setDone, setClosed, dispatch } = useWorkflowState();
+  const sdk = useSdk();
   // The model id's last segment reads well enough ("deepseek-v4p1-flash", "claude-haiku-5-5").
   const dispatcherLabel = dispatcher ? modelLabel(dispatcher.model) : null;
   const environmentIds = useMemo(() => {
@@ -152,7 +176,18 @@ export function useInbox() {
     () => projects.map((p) => ({ id: p.id, name: p.isPersonal ? "Personal" : p.name })),
     [projects],
   );
+  const workstreams = useMemo(() => buildWorkstreams(items, sections, closed), [items, sections, closed]);
+  /** Open workstreams first, for pickers. */
+  const workstreamOptions = useMemo(
+    () => workstreams.open.concat(workstreams.closed).map((w) => ({ id: w.section.id, name: w.section.name })),
+    [workstreams],
+  );
+  const createWorkstream = useCallback(async (name: string) => (await sdk.threadSections.create({ name })).id, [sdk]);
   return {
+    workstreams,
+    workstreamOptions,
+    createWorkstream,
+    setClosed,
     items,
     routes,
     projectOptions,
@@ -240,15 +275,31 @@ export function isTyping(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && !!target.closest("input, textarea, select, [contenteditable='true'], [contenteditable='']");
 }
 
+/** The collapse key of the workstream view's "No workstream" and "Closed" sections. */
+export const LOOSE_ID = "workflow:loose";
+export const CLOSED_ID = "workflow:closed";
+
 /** Section order below the Dispatching strip, as the inbox draws them. */
 const SECTION_ORDER: readonly Group[] = ["needs-you", "in-progress", "done", "archived"];
 
+/** How the inbox is laid out: by what each thread needs, or by workstream. */
+export type InboxLayout = "status" | "workstreams";
+
+/** The workstream view after search and the project filter: workstreams with nothing left to show drop out. */
+export interface VisibleWorkstreams {
+  open: Workstream[];
+  closed: Workstream[];
+  loose: InboxItem[];
+}
+
 /**
- * The inbox list's own state: search, project filter and collapsed sections
- * (remembered), and the items they leave, in on-screen order for J/K. The page
- * and the sidebar inbox each hold one.
+ * The inbox list's own state: layout, search, project filter and collapsed
+ * sections (remembered), and the items they leave, in on-screen order for J/K.
+ * The page and the sidebar inbox each hold one.
  */
-export function useInboxList(items: readonly InboxItem[], projectName: ReadonlyMap<string, string>) {
+export function useInboxList(items: readonly InboxItem[], projectName: ReadonlyMap<string, string>, workstreams: Workstreams) {
+  const [layout, setLayout] = usePersistentState<InboxLayout>("layout", "status");
+  const [collapsedWorkstreams, setCollapsedWorkstreams] = usePersistentState<string[]>("collapsed-workstreams", [CLOSED_ID]);
   const [storedCollapsed, setCollapsedGroups] = usePersistentState<Group[]>("collapsed-groups", []);
   // Archived starts collapsed, so it has its own flag (opening it is the exception).
   const [archivedOpen, setArchivedOpen] = usePersistentState("archived-open", false);
@@ -272,14 +323,41 @@ export function useInboxList(items: readonly InboxItem[], projectName: ReadonlyM
     });
   }, [items, query, projectName, activeProject]);
 
+  // Workstreams keep their status (settled, closed) from every item; search and the filter only hide rows.
+  const visibleWorkstreams = useMemo<VisibleWorkstreams>(() => {
+    const shown = new Set(visible);
+    const filtering = query.trim().length > 0 || activeProject !== null;
+    const scope = (list: readonly Workstream[]) =>
+      list
+        .map((w) => ({ ...w, items: w.items.filter((i) => shown.has(i)) }))
+        .filter((w) => !filtering || w.items.length > 0);
+    return {
+      open: scope(workstreams.open),
+      closed: filtering ? [] : workstreams.closed,
+      loose: workstreams.loose.filter((i) => shown.has(i)),
+    };
+  }, [visible, workstreams, query, activeProject]);
+
   // Keyboard order follows what's on screen: section order, collapsed sections skipped.
   const ordered = useMemo(() => {
     const searching = query.trim().length > 0;
     const dispatching = visible.filter((i) => i.group === "dispatching");
+    if (layout === "workstreams") {
+      const open = (id: string) => searching || !collapsedWorkstreams.includes(id);
+      return dispatching.concat(
+        visibleWorkstreams.open.flatMap((w) => (open(w.section.id) ? w.items : [])),
+        open(LOOSE_ID) ? visibleWorkstreams.loose : [],
+      );
+    }
     return dispatching.concat(
       SECTION_ORDER.flatMap((g) => (!searching && collapsedGroups.includes(g) ? [] : visible.filter((i) => i.group === g))),
     );
-  }, [visible, collapsedGroups, query]);
+  }, [visible, collapsedGroups, query, layout, visibleWorkstreams, collapsedWorkstreams]);
+
+  const toggleWorkstream = useCallback(
+    (id: string) => setCollapsedWorkstreams((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])),
+    [setCollapsedWorkstreams],
+  );
 
   const toggleGroup = useCallback(
     (group: Group) =>
@@ -289,5 +367,33 @@ export function useInboxList(items: readonly InboxItem[], projectName: ReadonlyM
     [setCollapsedGroups, setArchivedOpen],
   );
 
-  return { query, setQuery, activeProject, setProjectFilter, collapsedGroups, toggleGroup, visible, ordered };
+  return {
+    query,
+    setQuery,
+    activeProject,
+    setProjectFilter,
+    collapsedGroups,
+    toggleGroup,
+    visible,
+    ordered,
+    layout,
+    setLayout,
+    visibleWorkstreams,
+    collapsedWorkstreams,
+    toggleWorkstream,
+  };
+}
+
+/** The inbox pane's workstream props, the same wherever the pane is drawn. */
+export function workstreamPaneProps(inbox: ReturnType<typeof useInbox>, list: ReturnType<typeof useInboxList>) {
+  return {
+    layout: list.layout,
+    onLayoutChange: list.setLayout,
+    workstreams: list.visibleWorkstreams,
+    workstreamOptions: inbox.workstreamOptions,
+    collapsedWorkstreams: list.collapsedWorkstreams,
+    onToggleWorkstream: list.toggleWorkstream,
+    onSetClosed: (sectionId: string, closed: boolean) => void inbox.setClosed(sectionId, closed),
+    onCreateWorkstream: inbox.createWorkstream,
+  };
 }

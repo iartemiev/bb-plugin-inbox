@@ -2,8 +2,12 @@
 // root thread. Each row leads with a tile saying what kind of attention it
 // wants (a question, a PR, a finished reply), then the title, the agent and
 // project, and a PR badge when there is one. Right-clicking a row opens bb's
-// own thread menu (pin, rename, archive…) with "Mark done" / "Reopen" added.
-import { forwardRef, memo, useMemo } from "react";
+// own thread menu (pin, rename, archive, Move to section…) with "Mark done" /
+// "Reopen" added. bb's own "Move to section" moves a thread between workstreams.
+//
+// The workstream layout swaps the status sections for one section per
+// workstream (bb's own thread sections), each headed by what its threads need.
+import { forwardRef, memo, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
   experimental_ProviderIcon as ProviderIcon,
@@ -16,11 +20,24 @@ import {
   type PluginThreadActionTarget,
 } from "@get-bb/plugin-sdk/app";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import type { Group, InboxItem, Reason } from "@/lib/inbox";
 import type { PullRequest } from "@/lib/pull-requests";
-import { relativeTime } from "@/lib/use-workflow";
+import { CLOSED_ID, LOOSE_ID, relativeTime, type InboxLayout, type VisibleWorkstreams } from "@/lib/use-workflow";
+import type { Workstream } from "@/lib/workstreams";
 import { PrHoverCard } from "./pr-hover";
 
 export const GROUPS: ReadonlyArray<{ id: Group; title: string; empty: string }> = [
@@ -29,6 +46,11 @@ export const GROUPS: ReadonlyArray<{ id: Group; title: string; empty: string }> 
   { id: "done", title: "Done", empty: "Nothing closed out yet." },
   { id: "archived", title: "Archived", empty: "Nothing archived." },
 ];
+
+export interface WorkstreamOption {
+  id: string;
+  name: string;
+}
 
 export function actionTarget(thread: PluginSidebarThread): PluginThreadActionTarget {
   return {
@@ -184,6 +206,7 @@ const InboxRow = memo(function InboxRow({
   now,
   project,
   provider,
+  workstream,
   onSelect,
   onSetDone,
 }: {
@@ -192,6 +215,8 @@ const InboxRow = memo(function InboxRow({
   now: number;
   project: string | undefined;
   provider: { id: string; logoUrl?: string | null; displayName?: string } | undefined;
+  /** The row's workstream, shown in the status layout. */
+  workstream: string | undefined;
   onSelect: (threadId: string) => void;
   onSetDone: (item: InboxItem, done: boolean) => void;
 }) {
@@ -203,7 +228,6 @@ const InboxRow = memo(function InboxRow({
     : item.group === "needs-you"
       ? { label: "Mark done", icon: "Check", run: () => onSetDone(item, true) }
       : null;
-
   return (
     <li role="presentation" className="group/row relative">
       <ThreadActionsContextMenu
@@ -256,6 +280,12 @@ const InboxRow = memo(function InboxRow({
                 </span>
               ) : null}
               {project ? <span className="shrink-0">{project}</span> : null}
+              {workstream ? (
+                <span title="Workstream" className="inline-flex min-w-0 items-center gap-1 truncate">
+                  <Icon name="Layers" className="size-3 shrink-0 opacity-70" />
+                  <span className="truncate">{workstream}</span>
+                </span>
+              ) : null}
               {item.prs.length ? (
                 <PrHoverCard prs={item.prs}>
                   <PrSummary prs={item.prs} />
@@ -287,6 +317,7 @@ function Section({
   more = false,
   collapsed,
   onToggle,
+  aside,
   children,
 }: {
   title: string;
@@ -295,19 +326,21 @@ function Section({
   more?: boolean;
   collapsed: boolean;
   onToggle: () => void;
+  /** Controls at the end of the heading, beside the toggle. */
+  aside?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <section aria-label={title} className="pb-3">
-      <h2 className="sticky top-0 z-10 bg-[var(--surface-recessed-soft-solid)] px-2 pt-2">
+    <section aria-label={title} className="group/section pb-3">
+      <h2 className="sticky top-0 z-10 flex items-center gap-1 bg-[var(--surface-recessed-soft-solid)] px-2 pr-3 pt-2">
         <button
           type="button"
           aria-expanded={!collapsed}
           onClick={onToggle}
-          className="flex w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
-          <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} className="size-3.5" />
-          <span>{title}</span>
+          <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} className="size-3.5 shrink-0" />
+          <span className="truncate">{title}</span>
           {count > 0 ? (
             <span className="tabular-nums text-muted-foreground/70">
               {count}
@@ -315,6 +348,7 @@ function Section({
             </span>
           ) : null}
         </button>
+        {aside}
       </h2>
       {collapsed ? null : children}
     </section>
@@ -410,6 +444,234 @@ function ProjectFilter({
   );
 }
 
+/** "2 need you · 1 working", in the colors the status sections use. */
+function Rollup({ workstream }: { workstream: Workstream }) {
+  const parts: ReactNode[] = [];
+  if (workstream.needsYou > 0) {
+    parts.push(
+      <span key="needs" style={{ color: "var(--attention)" }}>
+        {workstream.needsYou} need{workstream.needsYou === 1 ? "s" : ""} you
+      </span>,
+    );
+  }
+  if (workstream.inProgress > 0) {
+    parts.push(
+      <span key="working" style={{ color: "var(--timeline-accent)" }}>
+        {workstream.inProgress} working
+      </span>,
+    );
+  }
+  if (parts.length === 0) return null;
+  return (
+    <span className="flex shrink-0 items-center gap-1.5 text-[11px] tabular-nums">
+      {parts.flatMap((part, i) => (i === 0 ? [part] : [<span key={`sep-${i}`} className="text-muted-foreground/50">·</span>, part]))}
+    </span>
+  );
+}
+
+const headerButton =
+  "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[11px] transition-[opacity,color,background-color] duration-150 hover:bg-state-hover hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
+
+/**
+ * The workstream layout: New workstream, a section per open workstream, then
+ * threads in none, then the closed workstreams (names only, to reopen). A
+ * settled workstream, one whose threads are all done, offers to close; any
+ * workstream can be closed from its heading, after a confirmation.
+ */
+function WorkstreamSections({
+  workstreams,
+  collapsed,
+  searching,
+  filtering,
+  loading,
+  onToggle,
+  onSetClosed,
+  onCreate,
+  rows,
+}: {
+  workstreams: VisibleWorkstreams;
+  collapsed: readonly string[];
+  searching: boolean;
+  filtering: boolean;
+  loading: boolean;
+  onToggle: (id: string) => void;
+  onSetClosed: (sectionId: string, closed: boolean) => void;
+  onCreate: (name: string) => Promise<unknown>;
+  rows: (list: readonly InboxItem[], label: string) => ReactNode;
+}) {
+  const isCollapsed = (id: string) => !searching && collapsed.includes(id);
+  return (
+    <>
+      {filtering ? null : <NewWorkstream onCreate={onCreate} />}
+      {workstreams.open.map((w) => (
+        <Section
+          key={w.section.id}
+          title={w.section.name}
+          count={w.items.length}
+          collapsed={isCollapsed(w.section.id)}
+          onToggle={() => onToggle(w.section.id)}
+          aside={
+            <>
+              <Rollup workstream={w} />
+              <CloseWorkstream workstream={w} onClose={() => onSetClosed(w.section.id, true)} />
+            </>
+          }
+        >
+          {w.items.length === 0 ? (
+            <p className="px-5 pb-2 pt-0.5 text-xs text-muted-foreground/80">No open threads.</p>
+          ) : (
+            rows(w.items, w.section.name)
+          )}
+        </Section>
+      ))}
+      {workstreams.loose.length > 0 || !filtering ? (
+        <Section
+          title="No workstream"
+          count={workstreams.loose.length}
+          collapsed={isCollapsed(LOOSE_ID)}
+          onToggle={() => onToggle(LOOSE_ID)}
+        >
+          {workstreams.loose.length === 0 ? (
+            <p className="px-5 pb-2 pt-0.5 text-xs text-muted-foreground/80">{loading ? "Loading…" : "Every thread has a workstream."}</p>
+          ) : (
+            rows(workstreams.loose, "No workstream")
+          )}
+        </Section>
+      ) : null}
+      {workstreams.closed.length > 0 ? (
+        <Section
+          title="Closed"
+          count={workstreams.closed.length}
+          collapsed={isCollapsed(CLOSED_ID)}
+          onToggle={() => onToggle(CLOSED_ID)}
+        >
+          <ul aria-label="Closed workstreams" className="flex flex-col gap-0.5 px-2">
+            {workstreams.closed.map((w) => (
+              <li key={w.section.id} className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] text-muted-foreground">
+                <Icon name="Layers" className="size-3.5 shrink-0 opacity-70" />
+                <span className="min-w-0 flex-1 truncate">{w.section.name}</span>
+                <button type="button" onClick={() => onSetClosed(w.section.id, false)} className={cn(headerButton, "text-muted-foreground")}>
+                  Reopen
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * A workstream heading's Close button, behind a confirmation. A settled
+ * workstream (everything done) shows it as a green "Close" offer; any other
+ * shows a quiet X on hover.
+ */
+function CloseWorkstream({ workstream, onClose }: { workstream: Workstream; onClose: () => void }) {
+  const name = workstream.section.name;
+  const open = workstream.items.length - workstream.items.filter((i) => i.group === "done").length;
+  return (
+    <AlertDialog>
+      <TooltipProvider delayDuration={300}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <AlertDialogTrigger asChild>
+              {workstream.settled ? (
+                <button type="button" className={cn(headerButton, "text-foreground")} style={{ background: tint("--success") }}>
+                  <Icon name="Check" className="size-3" />
+                  Close
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  aria-label={`Close ${name}`}
+                  className={cn(headerButton, "text-muted-foreground opacity-0 group-hover/section:opacity-100 pointer-coarse:opacity-100")}
+                >
+                  <Icon name="X" className="size-3" />
+                </button>
+              )}
+            </AlertDialogTrigger>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            {workstream.settled ? "Everything here is done. Close this workstream" : "Close this workstream"}
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Close {name}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {open > 0
+              ? open === 1
+                ? "1 thread is still open. It keeps running and stays in the status view. "
+                : `${open} threads are still open. They keep running and stay in the status view. `
+              : ""}
+            The workstream moves to Closed, where you can reopen it. A new thread or reply in it reopens it too.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction onClick={onClose}>Close workstream</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** "New workstream" at the top of the workstream layout: a button that becomes a name field. */
+function NewWorkstream({ onCreate }: { onCreate: (name: string) => Promise<unknown> }) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  if (!editing) {
+    return (
+      <button
+        type="button"
+        onClick={() => setEditing(true)}
+        className="mx-4 mb-1 flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors duration-150 hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      >
+        <Icon name="Plus" className="size-3.5" />
+        New workstream
+      </button>
+    );
+  }
+  const submit = async () => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    try {
+      await onCreate(trimmed);
+      setName("");
+      setEditing(false);
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+  return (
+    <div className="mx-4 mb-2">
+      <input
+        autoFocus
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") void submit();
+          if (event.key === "Escape") {
+            setName("");
+            setEditing(false);
+          }
+        }}
+        onBlur={() => {
+          if (!name.trim()) setEditing(false);
+        }}
+        placeholder="Workstream name, e.g. Verse"
+        aria-label="New workstream name"
+        className="h-8 w-full rounded-lg border border-[var(--border-seam)] bg-background/70 px-2.5 text-[13px] outline-none placeholder:text-muted-foreground focus:border-[var(--input)]"
+      />
+      {error ? <p role="alert" className="mt-1 text-xs text-[var(--destructive-text)]">{error}</p> : null}
+    </div>
+  );
+}
+
 export const InboxPane = forwardRef<
   HTMLDivElement,
   {
@@ -438,9 +700,39 @@ export const InboxPane = forwardRef<
     loading: boolean;
     /** More archived threads to load, or null when all are here. */
     archivedMore: { loading: boolean; load: () => void } | null;
+    layout: InboxLayout;
+    onLayoutChange: (layout: InboxLayout) => void;
+    workstreams: VisibleWorkstreams;
+    workstreamOptions: readonly WorkstreamOption[];
+    collapsedWorkstreams: readonly string[];
+    onToggleWorkstream: (id: string) => void;
+    onSetClosed: (sectionId: string, closed: boolean) => void;
+    onCreateWorkstream: (name: string) => Promise<unknown>;
   }
 >(function InboxPane(props, ref) {
   const { items, query, selectedId, projectName, now } = props;
+  const workstreamName = useMemo(
+    () => new Map(props.workstreamOptions.map((w) => [w.id, w.name])),
+    [props.workstreamOptions],
+  );
+  const byWorkstream = props.layout === "workstreams";
+  const rows = (list: readonly InboxItem[], label: string) => (
+    <ul role="listbox" aria-label={label} className="flex flex-col gap-0.5 px-2">
+      {list.map((item) => (
+        <InboxRow
+          key={item.thread.id}
+          item={item}
+          selected={item.thread.id === selectedId}
+          now={now}
+          project={projectName.get(item.thread.projectId)}
+          provider={providerById.get(item.thread.providerId) ?? { id: item.thread.providerId }}
+          workstream={byWorkstream || !item.thread.sectionId ? undefined : workstreamName.get(item.thread.sectionId)}
+          onSelect={props.onSelect}
+          onSetDone={props.onSetDone}
+        />
+      ))}
+    </ul>
+  );
   const { providers } = useProviders();
   const providerById = useMemo(() => new Map(providers.map((p) => [p.id, p])), [providers]);
   const byGroup = useMemo(() => {
@@ -471,6 +763,16 @@ export const InboxPane = forwardRef<
           </span>
         ) : null}
         <div className="ml-auto flex items-center gap-1">
+          <Button
+            variant={byWorkstream ? "secondary" : "ghost"}
+            size="sm"
+            aria-pressed={byWorkstream}
+            onClick={() => props.onLayoutChange(byWorkstream ? "status" : "workstreams")}
+            aria-label={byWorkstream ? "Group by status" : "Group by workstream"}
+            className="w-8 px-0"
+          >
+            <Icon name="Layers" />
+          </Button>
           {props.narrow ? (
             <Button
               variant={props.composing ? "secondary" : "ghost"}
@@ -536,6 +838,18 @@ export const InboxPane = forwardRef<
         <Dispatching items={byGroup.dispatching} selectedId={selectedId} now={now} onSelect={props.onSelect} />
         {filtering && items.length === 0 ? (
           <p className="px-5 py-6 text-sm text-muted-foreground">Nothing matches.</p>
+        ) : byWorkstream ? (
+          <WorkstreamSections
+            workstreams={props.workstreams}
+            collapsed={props.collapsedWorkstreams}
+            searching={query.trim().length > 0}
+            filtering={filtering}
+            loading={props.loading}
+            onToggle={props.onToggleWorkstream}
+            onSetClosed={props.onSetClosed}
+            onCreate={props.onCreateWorkstream}
+            rows={rows}
+          />
         ) : (
           GROUPS.map((group) => {
             const list = byGroup[group.id];
@@ -555,20 +869,7 @@ export const InboxPane = forwardRef<
                     {props.loading ? "Loading…" : group.empty}
                   </p>
                 ) : (
-                  <ul role="listbox" aria-label={group.title} className="flex flex-col gap-0.5 px-2">
-                    {list.map((item) => (
-                      <InboxRow
-                        key={item.thread.id}
-                        item={item}
-                        selected={item.thread.id === selectedId}
-                        now={now}
-                        project={projectName.get(item.thread.projectId)}
-                        provider={providerById.get(item.thread.providerId) ?? { id: item.thread.providerId }}
-                        onSelect={props.onSelect}
-                        onSetDone={props.onSetDone}
-                      />
-                    ))}
-                  </ul>
+                  rows(list, group.title)
                 )}
                 {group.id === "archived" && props.archivedMore ? (
                   <button

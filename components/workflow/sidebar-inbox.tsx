@@ -7,7 +7,7 @@
 import { useEffect, useRef } from "react";
 import { useBbNavigate, type PluginThreadListProps } from "@get-bb/plugin-sdk/app";
 import { sidebarInbox, useSidebarInbox } from "@/lib/sidebar-inbox";
-import { useInbox, useInboxList, useNow } from "@/lib/use-workflow";
+import { useInbox, useInboxList, useNow, workstreamPaneProps } from "@/lib/use-workflow";
 import type { InboxItem } from "@/lib/inbox";
 import { InboxPane } from "./inbox";
 
@@ -16,8 +16,9 @@ const PANEL_PATH = "workflow";
 export function SidebarInbox({ activeThreadId, onNavigate }: PluginThreadListProps) {
   const navigate = useBbNavigate();
   const now = useNow();
-  const { items, archivedMore, setDone, projectName, loading } = useInbox();
-  const list = useInboxList(items, projectName);
+  const inbox = useInbox();
+  const { items, archivedMore, setDone, projectName, loading } = inbox;
+  const list = useInboxList(items, projectName, inbox.workstreams);
   const { view, openIn } = useSidebarInbox();
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => sidebarInbox.mount(), []);
@@ -59,6 +60,7 @@ export function SidebarInbox({ activeThreadId, onNavigate }: PluginThreadListPro
       composing={false}
       loading={loading}
       archivedMore={archivedMore}
+      {...workstreamPaneProps(inbox, list)}
       narrow
     />
   );

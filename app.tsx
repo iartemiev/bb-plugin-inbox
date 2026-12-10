@@ -22,7 +22,7 @@ import { DispatcherSettings, SidebarInboxSettings } from "@/components/workflow/
 import { ThreadPanel } from "@/components/workflow/thread-panel";
 import { THREADS_TAB } from "@/lib/panel";
 import type { Group, InboxItem } from "@/lib/inbox";
-import { isTyping, useInbox, useInboxList, useNow, usePersistentState } from "@/lib/use-workflow";
+import { isTyping, useInbox, useInboxList, useNow, usePersistentState, workstreamPaneProps } from "@/lib/use-workflow";
 import { ComposeView } from "@/components/workflow/compose";
 import { Detail } from "@/components/workflow/detail";
 import { SidebarInbox } from "@/components/workflow/sidebar-inbox";
@@ -108,8 +108,9 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
   const now = useNow();
   // Phones get one screen at a time: the inbox, a thread, or New task.
   const compact = useIsCompactViewport();
-  const { items, routes, threadById, lineage, archivedMore, pullRequestsOf, setDone, dispatch, dispatcherLabel, dispatcherModel, projectName, projectOptions, loading } =
-    useInbox();
+  const inbox = useInbox();
+  const { items, routes, threadById, lineage, archivedMore, pullRequestsOf, setDone, dispatch, dispatcherLabel, dispatcherModel, projectName, projectOptions, workstreamOptions, loading } =
+    inbox;
 
   const [inboxWidth, setInboxWidth] = usePersistentState("inbox-width", INBOX_WIDTH.default);
   const [inboxOpenSetting, setInboxOpen] = usePersistentState("inbox-open", true);
@@ -117,8 +118,9 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
   const sidebarInboxShown = useSidebarInbox().mounted > 0;
   const inboxOpen = inboxOpenSetting && !sidebarInboxShown;
   // Search, project filter and collapsed sections, shared with the sidebar inbox.
-  const { query, setQuery, activeProject, setProjectFilter, collapsedGroups, toggleGroup, visible, ordered } =
-    useInboxList(items, projectName);
+  const list = useInboxList(items, projectName, inbox.workstreams);
+  const { query, setQuery, activeProject, setProjectFilter, collapsedGroups, toggleGroup, visible, ordered } = list;
+  const workstreamProps = workstreamPaneProps(inbox, list);
   const [composeFocus, setComposeFocus] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -253,6 +255,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
             composing={false}
             loading={loading}
             archivedMore={archivedMore}
+            {...workstreamProps}
           />
         ) : viewId ? (
           <div className="h-full bg-background">
@@ -332,6 +335,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
               onCollapse={() => setInboxOpen(false)}
               loading={loading}
               archivedMore={archivedMore}
+              {...workstreamProps}
             />
           </aside>
           <ResizeHandle width={inboxWidth} onWidth={setInboxWidth} />

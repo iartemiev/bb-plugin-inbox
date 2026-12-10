@@ -39,6 +39,10 @@ export type Route = z.infer<typeof routeSchema>;
 export const doneSchema = z.record(z.string(), z.number());
 export type DoneMap = z.infer<typeof doneSchema>;
 
+/** Workstream (bb thread section id) → when you closed it (epoch ms). */
+export const closedSchema = z.record(z.string(), z.number());
+export type ClosedMap = z.infer<typeof closedSchema>;
+
 /** A file uploaded through bb's attachment pipeline (the SDK's `UploadedPromptAttachment`). */
 export const attachmentSchema = z.object({
   type: z.enum(["localImage", "localFile"]),
@@ -70,6 +74,7 @@ export const rpcContract = defineRpcContract({
     output: z.object({
       routes: z.array(routeSchema),
       done: doneSchema,
+      closed: closedSchema,
       dispatcher: z.object({ providerId: z.string(), model: z.string() }),
     }),
   },
@@ -88,6 +93,8 @@ export const rpcContract = defineRpcContract({
   },
   /** Mark a root thread done (it leaves "Needs you"), or reopen it. */
   setDone: { input: z.object({ threadId: z.string(), done: z.boolean() }), output: z.object({ ok: z.literal(true) }) },
+  /** Close a workstream (it leaves the workstream view until new work lands in it), or reopen it. */
+  setClosed: { input: z.object({ sectionId: z.string(), closed: z.boolean() }), output: z.object({ ok: z.literal(true) }) },
   dispatch: {
     input: dispatchInputSchema,
     output: z.object({ threadId: z.string() }),

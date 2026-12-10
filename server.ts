@@ -16,6 +16,7 @@ import { z } from "zod";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { createPullRequestTracker } from "./server/pull-requests";
 import {
+  closedSchema,
   CONFIG_CHANGED,
   dispatcherConfigSchema,
   doneSchema,
@@ -24,6 +25,7 @@ import {
   routeSchema,
   rpcContract,
   type Attachment,
+  type ClosedMap,
   type DispatcherConfig,
   type DoneMap,
   type Route,
@@ -41,6 +43,7 @@ const DISPATCHER_DEFAULTS = {
 const CONFIG_KEY = "dispatcher-config";
 const ROUTES_KEY = "dispatches";
 const DONE_KEY = "done";
+const CLOSED_KEY = "closed-workstreams";
 /** Marks the one-time hide of dispatchers that handed off before we hid them. */
 const HIDDEN_DISPATCHERS_KEY = "hidden-dispatchers-v1";
 const KEEP_ROUTES = 500;
@@ -115,6 +118,15 @@ export default async function plugin(bb: BbPluginApi) {
     bb.realtime.publish(ROUTES_CHANGED, null);
   }
 
+  // Workstreams are bb's own thread sections; the only thing we add is that
+  // you can close one. Closing is yours to do, like done: the inbox offers it
+  // once a workstream's threads are all done, but never closes one for you.
+  const closed: ClosedMap = closedSchema.catch({}).parse((await bb.storage.kv.get(CLOSED_KEY)) ?? {});
+  async function saveClosed() {
+    await bb.storage.kv.set(CLOSED_KEY, closed);
+    bb.realtime.publish(ROUTES_CHANGED, null);
+  }
+
   // One-time backfill: dispatchers that handed off before we hid them are still
   // visible in bb's active and archived lists. Hide those once; later unhiding
   // one on purpose sticks.
@@ -177,6 +189,7 @@ export default async function plugin(bb: BbPluginApi) {
     state: async () => ({
       routes: [...routes.values()],
       done,
+      closed,
       dispatcher: { providerId: current.providerId, model: current.model },
     }),
     pullRequests: async ({ threadIds }) => pullRequests.forThreads(threadIds),
@@ -199,6 +212,12 @@ export default async function plugin(bb: BbPluginApi) {
       if (isDone) done[threadId] = Date.now();
       else delete done[threadId];
       await saveDone();
+      return { ok: true as const };
+    },
+    setClosed: async ({ sectionId, closed: isClosed }) => {
+      if (isClosed) closed[sectionId] = Date.now();
+      else delete closed[sectionId];
+      await saveClosed();
       return { ok: true as const };
     },
     dispatch: async ({ text, projectId, override, attachments }) => {
