@@ -429,20 +429,6 @@ export function Detail({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="border-b border-[var(--border-seam)] px-6 pb-3.5 pt-4">
-        {workstream ? (
-          <div>
-            <button
-              type="button"
-              aria-label={`Back to ${workstream.name}`}
-              onClick={() => onOpenWorkstream(workstream.id)}
-              className="mb-1.5 -ml-1.5 inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors duration-150 hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            >
-              <Icon name="ChevronLeft" className="size-3.5" />
-              <Icon name="Layers" className="size-3.5 opacity-70" />
-              <span className="truncate">{workstream.name}</span>
-            </button>
-          </div>
-        ) : null}
         {/* Title and actions share a row while there's room; the actions wrap below a narrow title. */}
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
           {inboxHidden ? (
@@ -466,6 +452,17 @@ export function Detail({
                   <StatusDot status={status} className="size-1.5" />
                   {status.label}
                 </span>
+              ) : null}
+              {workstream ? (
+                <button
+                  type="button"
+                  aria-label={`Back to ${workstream.name}`}
+                  onClick={() => onOpenWorkstream(workstream.id)}
+                  className="mt-1 inline-flex h-5 min-w-0 max-w-[14rem] shrink cursor-pointer items-center gap-1 rounded-full px-2 text-xs text-muted-foreground ring-1 ring-inset ring-[var(--border-seam)] transition-colors duration-150 hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-ring"
+                >
+                  <Icon name="Layers" className="size-3 shrink-0 opacity-70" />
+                  <span className="truncate">{workstream.name}</span>
+                </button>
               ) : null}
             </div>
           </div>
