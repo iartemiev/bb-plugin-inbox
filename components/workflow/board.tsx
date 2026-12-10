@@ -51,18 +51,6 @@ export function BoardPage() {
                       <header className="flex items-center gap-1.5">
                         <Icon name="Layers" className="size-3.5 shrink-0 text-muted-foreground/70" />
                         <span className="min-w-0 truncate text-[13px] font-medium">{card.name}</span>
-                        {card.note ? (
-                          <span
-                            className={cn(
-                              "min-w-0 truncate text-xs font-normal",
-                              card.note.attention
-                                ? "text-[var(--destructive-text)]"
-                                : "text-muted-foreground/70",
-                            )}
-                          >
-                            {card.note.text}
-                          </span>
-                        ) : null}
                         <span className="ml-auto flex shrink-0 items-center gap-1.5">
                           <Rollup needsYou={card.needsYou} inProgress={card.inProgress} />
                           {workstream?.settled ? (
@@ -73,6 +61,16 @@ export function BoardPage() {
                           ) : null}
                         </span>
                       </header>
+                      {card.note ? (
+                        <p
+                          className={cn(
+                            "mt-0.5 truncate pl-5 text-xs",
+                            card.note.attention ? "text-[var(--destructive-text)]" : "text-muted-foreground/70",
+                          )}
+                        >
+                          {card.note.text}
+                        </p>
+                      ) : null}
                       {card.items.length === 0 ? (
                         <div className="mt-1.5 px-1">
                           <p className="text-xs text-muted-foreground/80">No open threads.</p>
