@@ -173,11 +173,12 @@ export function PrSummary({ prs, className }: { prs: readonly PullRequest[]; cla
 /** Done and archived items are quiet: grey tiles, muted titles, no reason line. */
 const settled = (item: InboxItem) => item.group === "done" || item.group === "archived";
 
-function Tile({ item }: { item: InboxItem }) {
+export function Tile({ item, compact = false }: { item: InboxItem; compact?: boolean }) {
   const reason = describeReason(item.reason);
+  const box = compact ? "size-6 rounded-md" : "size-8 rounded-lg";
   if (item.reason.kind === "working" || item.reason.kind === "dispatching" || item.reason.kind === "background") {
     return (
-      <span title={reason?.text} className="flex size-8 items-center justify-center rounded-lg bg-[var(--surface-recessed)]">
+      <span title={reason?.text} className={cn("flex items-center justify-center bg-[var(--surface-recessed)]", box)}>
         <ThreadStatusGlyph indicator={item.reason.kind === "background" ? "background-command" : "runtime"} />
       </span>
     );
@@ -187,13 +188,13 @@ function Tile({ item }: { item: InboxItem }) {
   return (
     <span
       title={reason?.text}
-      className="flex size-8 items-center justify-center rounded-lg"
+      className={cn("flex items-center justify-center", box)}
       style={{ background: settled(item) ? "var(--surface-recessed)" : tint(color) }}
     >
       <Icon
         name={icon}
         fallback="Circle"
-        className="size-4"
+        className={compact ? "size-3.5" : "size-4"}
         style={{ color: settled(item) ? "var(--muted-foreground)" : `var(${color})` }}
       />
     </span>
@@ -458,19 +459,19 @@ function ProjectFilter({
 }
 
 /** "2 need you · 1 working", in the colors the status sections use. */
-function Rollup({ workstream }: { workstream: Workstream }) {
+export function Rollup({ needsYou, inProgress }: { needsYou: number; inProgress: number }) {
   const parts: ReactNode[] = [];
-  if (workstream.needsYou > 0) {
+  if (needsYou > 0) {
     parts.push(
       <span key="needs" style={{ color: "var(--attention)" }}>
-        {workstream.needsYou} need{workstream.needsYou === 1 ? "s" : ""} you
+        {needsYou} need{needsYou === 1 ? "s" : ""} you
       </span>,
     );
   }
-  if (workstream.inProgress > 0) {
+  if (inProgress > 0) {
     parts.push(
       <span key="working" style={{ color: "var(--timeline-accent)" }}>
-        {workstream.inProgress} working
+        {inProgress} working
       </span>,
     );
   }
@@ -526,7 +527,7 @@ function WorkstreamSections({
           note={w.note}
           aside={
             <>
-              <Rollup workstream={w} />
+              <Rollup needsYou={w.needsYou} inProgress={w.inProgress} />
               <CloseWorkstream workstream={w} onClose={() => onSetClosed(w.section.id, true)} />
             </>
           }
@@ -581,7 +582,7 @@ function WorkstreamSections({
  * workstream (everything done) shows it as a green "Close" offer; any other
  * shows a quiet X on hover.
  */
-function CloseWorkstream({ workstream, onClose }: { workstream: Workstream; onClose: () => void }) {
+export function CloseWorkstream({ workstream, onClose }: { workstream: Workstream; onClose: () => void }) {
   const name = workstream.section.name;
   const open = workstream.items.length - workstream.items.filter((i) => i.group === "done").length;
   return (
