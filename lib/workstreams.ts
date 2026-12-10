@@ -95,7 +95,8 @@ export function buildWorkstreams(
     const workstream: Workstream = {
       section,
       items: list,
-      latestAt: Math.max(section.updatedAt, ...list.map((i) => i.sortAt)),
+      // A section's own updatedAt moves on rename or when threads are filed, which isn't activity.
+      latestAt: list.length > 0 ? Math.max(...list.map((i) => i.sortAt)) : section.updatedAt,
       needsYou: list.filter((i) => i.group === "needs-you").length,
       inProgress: list.filter((i) => i.group === "in-progress").length,
       settled: (list.length > 0 || archivedIn.has(section.id)) && list.every((i) => i.group === "done"),
