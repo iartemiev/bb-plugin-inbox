@@ -40,7 +40,7 @@ import type { Group, InboxItem, Reason } from "@/lib/inbox";
 import type { PullRequest } from "@/lib/pull-requests";
 import { relativeTime, type InboxLayout } from "@/lib/use-workflow";
 import { workstreamKey } from "@/lib/view";
-import { threadRows, type Status, type StatusRow, type Workstream } from "@/lib/workstreams";
+import { threadRows, workstreamRowKey, type Status, type StatusRow, type Workstream } from "@/lib/workstreams";
 import { PrHoverCard } from "./pr-hover";
 
 export const GROUPS: ReadonlyArray<{ id: Group; title: string; empty: string }> = [
@@ -515,7 +515,7 @@ const WorkstreamRow = memo(function WorkstreamRow({
   status: Status;
   selected: boolean;
   now: number;
-  onOpen: (sectionId: string) => void;
+  onOpen: (workstream: Workstream) => void;
 }) {
   const quiet = status === "done";
   const color = STATUS_COLOR[status];
@@ -527,9 +527,9 @@ const WorkstreamRow = memo(function WorkstreamRow({
         type="button"
         role="option"
         aria-selected={selected}
-        data-row-id={workstreamKey(workstream.section.id)}
+        data-row-id={workstreamRowKey(workstream)}
         tabIndex={selected ? 0 : -1}
-        onClick={() => onOpen(workstream.section.id)}
+        onClick={() => onOpen(workstream)}
         className={cn(
           "grid w-full cursor-pointer grid-cols-[2rem_minmax(0,1fr)] items-center gap-x-3 rounded-xl px-2.5 py-2.5 text-left",
           "transition-colors duration-150 hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
@@ -607,9 +607,9 @@ export function InboxRows({
             key={workstreamKey(row.workstream.section.id)}
             workstream={row.workstream}
             status={status}
-            selected={selectedId === workstreamKey(row.workstream.section.id)}
+            selected={selectedId === workstreamRowKey(row.workstream)}
             now={now}
-            onOpen={onOpenWorkstream}
+            onOpen={(w) => (w.items.length === 1 ? onSelect(w.items[0]!.thread.id) : onOpenWorkstream(w.section.id))}
           />
         ) : (
           <InboxRow

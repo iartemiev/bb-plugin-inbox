@@ -15,6 +15,7 @@
 import type { PluginSidebarSection } from "@get-bb/plugin-sdk/app";
 import type { ClosedMap, SectionNote, SectionNotes } from "./contract";
 import type { Group, InboxItem } from "./inbox";
+import { workstreamKey } from "./view.ts";
 
 export interface Workstream {
   section: PluginSidebarSection;
@@ -113,3 +114,10 @@ export function buildWorkstreams(
   loose.sort((a, b) => ORDER[a.group] - ORDER[b.group] || b.sortAt - a.sortAt);
   return { open, closed, loose };
 }
+
+/**
+ * The key a workstream's inbox row goes by, which is also what opening it opens: its one thread
+ * when it has exactly one (most app workstreams), else the workstream's view.
+ */
+export const workstreamRowKey = (workstream: Workstream): string =>
+  workstream.items.length === 1 ? workstream.items[0]!.thread.id : workstreamKey(workstream.section.id);

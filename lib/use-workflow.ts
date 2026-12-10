@@ -19,8 +19,7 @@ import {
   type rpcContract,
 } from "./contract";
 import { buildInbox, buildLineage, treePullRequests, type Group, type InboxItem } from "./inbox";
-import { buildWorkstreams, statusSections, type Status, type Workstream, type Workstreams } from "./workstreams";
-import { workstreamKey } from "./view";
+import { buildWorkstreams, statusSections, workstreamRowKey, type Status, type Workstream, type Workstreams } from "./workstreams";
 import { usePullRequests } from "./pull-requests";
 
 /** The plugin's own state: dispatcher hand-offs, what you've marked done and the workstreams you closed. */
@@ -353,7 +352,7 @@ export function useInboxList(items: readonly InboxItem[], projectName: ReadonlyM
           !searching && collapsedGroups.includes(g)
             ? []
             : workstreamSections[g].map((row) =>
-                row.kind === "workstream" ? workstreamKey(row.workstream.section.id) : row.item.thread.id,
+                row.kind === "workstream" ? workstreamRowKey(row.workstream) : row.item.thread.id,
               ),
         ),
       );

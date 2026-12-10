@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { boardColumns, LOOSE_CARD } from "./board.ts";
 import type { InboxItem } from "./inbox.ts";
-import { statusSections, type Workstream, type Workstreams } from "./workstreams.ts";
+import { statusSections, workstreamRowKey, type Workstream, type Workstreams } from "./workstreams.ts";
 
 const item = (group: InboxItem["group"], sortAt = 0): InboxItem => ({ group, sortAt }) as unknown as InboxItem;
 
@@ -67,4 +67,10 @@ test("the inbox places a workstream row by the board's rule, and loose threads b
     { kind: "thread", item: looseDone },
     { kind: "workstream", workstream: done },
   ]);
+});
+
+test("a workstream with one thread opens that thread, otherwise its view", () => {
+  const one = { ...item("needs-you"), thread: { id: "thr_1" } } as unknown as InboxItem;
+  assert.equal(workstreamRowKey(workstream("sec_a", [one])), "thr_1");
+  assert.equal(workstreamRowKey(workstream("sec_b", [one, item("done")])), "ws/sec_b");
 });
