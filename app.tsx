@@ -26,6 +26,7 @@ import { isTyping, useInbox, useInboxList, useNow, usePersistentState, workstrea
 import { ComposeView } from "@/components/workflow/compose";
 import { Detail } from "@/components/workflow/detail";
 import { SidebarInbox } from "@/components/workflow/sidebar-inbox";
+import { BoardPage } from "@/components/workflow/board";
 import { sidebarInbox, useSidebarInbox } from "@/lib/sidebar-inbox";
 import { GROUPS, InboxPane } from "@/components/workflow/inbox";
 
@@ -393,6 +394,8 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
 
 export default definePluginApp((app) => {
   app.slots.navPanel({ id: "workflow", title: "Workflow", icon: "ListTodo", path: PANEL_PATH, component: WorkflowPage });
+  // The same inbox as a kanban board: Needs you / Working / Done, one card per workstream.
+  app.slots.navPanel({ id: "workflow-board", title: "Board", icon: "Columns2", path: "workflow-board", component: BoardPage });
   // Experiment: the inbox as bb's sidebar thread list. bb uses it in place of
   // its own list while this plugin is enabled; switch back under Settings →
   // Appearance → Sidebar, or delete this registration.
