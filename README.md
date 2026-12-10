@@ -20,13 +20,20 @@ A bb plugin page for delegating work and keeping track of it.
 - **Workstreams**: group threads by what they're for ("Verse", "Passkeys").
   A workstream is one of bb's own thread sections, so `bb thread section`
   and `--section` on `bb thread spawn` / `update` manage them too. The layers
-  button in the inbox header switches to one section per workstream, each
-  headed by what its threads need ("2 need you · 1 working"). Move a thread
-  from its row menu. New task has a workstream picker: Auto lets the
+  button in the inbox header switches to a workstream layout with the same
+  three status sections: each open workstream is one row in the most urgent
+  section of its threads (the board's column rule), showing its name, its
+  note, its counts ("2 need you · 1 working") and the latest activity time;
+  threads in no workstream are ordinary rows in their own section, "New
+  workstream" stays at the top, and closed workstreams stay in a collapsed
+  "Closed" section below. Clicking a workstream row opens its view in the
+  Workflow page: its name, note and counts, Close once everything is done or
+  Reopen, and its threads grouped Needs you / In progress / Done. The sidebar
+  inbox shows the same rows, and a workstream row there opens that view. Move
+  a thread from its row menu. New task has a workstream picker: Auto lets the
   dispatcher file the work (or send it to a thread already in that
-  workstream), or pick one, or name a new one. Close a workstream from its
-  heading. Once everything in it is done, the heading offers Close. A new
-  thread or reply in a closed workstream reopens it.
+  workstream), or pick one, or name a new one. A new thread or reply in a
+  closed workstream reopens it.
 - **Board**: a second page, next to Workflow, with every open workstream as a
   card in Needs you, Working or Done: the most urgent column of its threads.
   A card shows the workstream's note, its counts and one line per thread
