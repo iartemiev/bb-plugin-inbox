@@ -24,12 +24,15 @@ import {
   ROUTES_CHANGED,
   routeSchema,
   rpcContract,
+  sectionNotesBySourceSchema,
   type Attachment,
   type ClosedMap,
   type DispatchInput,
   type DispatcherConfig,
   type DoneMap,
   type Route,
+  type SectionNotes,
+  type SectionNotesBySource,
 } from "./lib/contract";
 
 export type { DispatcherConfig, DoneMap, Route };
@@ -45,6 +48,7 @@ const CONFIG_KEY = "dispatcher-config";
 const ROUTES_KEY = "dispatches";
 const DONE_KEY = "done";
 const CLOSED_KEY = "closed-workstreams";
+const SECTION_NOTES_KEY = "section-notes";
 /** Marks the one-time hide of dispatchers that handed off before we hid them. */
 const HIDDEN_DISPATCHERS_KEY = "hidden-dispatchers-v1";
 const KEEP_ROUTES = 500;
@@ -126,6 +130,16 @@ export default async function plugin(bb: BbPluginApi) {
   const closed: ClosedMap = closedSchema.catch({}).parse((await bb.storage.kv.get(CLOSED_KEY)) ?? {});
   async function saveClosed() {
     await bb.storage.kv.set(CLOSED_KEY, closed);
+    bb.realtime.publish(ROUTES_CHANGED, null);
+  }
+
+  // Short notes another plugin attaches to workstream headings. Kept by source,
+  // so a source can replace its own notes without touching another's.
+  const notesBySource: SectionNotesBySource = sectionNotesBySourceSchema
+    .catch({})
+    .parse((await bb.storage.kv.get(SECTION_NOTES_KEY)) ?? {});
+  async function saveSectionNotes() {
+    await bb.storage.kv.set(SECTION_NOTES_KEY, notesBySource);
     bb.realtime.publish(ROUTES_CHANGED, null);
   }
 
@@ -216,6 +230,7 @@ export default async function plugin(bb: BbPluginApi) {
       routes: [...routes.values()],
       done,
       closed,
+      notes: Object.values(notesBySource).reduce<SectionNotes>((all, notes) => ({ ...all, ...notes }), {}),
       dispatcher: { providerId: current.providerId, model: current.model },
     }),
     pullRequests: async ({ threadIds }) => pullRequests.forThreads(threadIds),
@@ -244,6 +259,11 @@ export default async function plugin(bb: BbPluginApi) {
       if (isClosed) closed[sectionId] = Date.now();
       else delete closed[sectionId];
       await saveClosed();
+      return { ok: true as const };
+    },
+    setSectionNotes: async ({ source, notes }) => {
+      notesBySource[source] = notes;
+      await saveSectionNotes();
       return { ok: true as const };
     },
     dispatch: async ({ text, projectId, override, attachments, workstream }) => {

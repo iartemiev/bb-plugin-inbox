@@ -13,7 +13,7 @@
 //   thread or a new reply in it brings it back, so a closed workstream can't
 //   hide new work.
 import type { PluginSidebarSection } from "@get-bb/plugin-sdk/app";
-import type { ClosedMap } from "./contract";
+import type { ClosedMap, SectionNote, SectionNotes } from "./contract";
 import type { Group, InboxItem } from "./inbox";
 
 export interface Workstream {
@@ -22,6 +22,8 @@ export interface Workstream {
   needsYou: number;
   inProgress: number;
   settled: boolean;
+  /** A short muted note another plugin attached to this workstream's heading. */
+  note?: SectionNote;
 }
 
 export interface Workstreams {
@@ -37,6 +39,7 @@ export function buildWorkstreams(
   items: readonly InboxItem[],
   sections: readonly PluginSidebarSection[],
   closedAt: Readonly<ClosedMap>,
+  notes: Readonly<SectionNotes>,
 ): Workstreams {
   const known = new Set(sections.map((s) => s.id));
   const bySection = new Map<string, InboxItem[]>();
@@ -69,6 +72,7 @@ export function buildWorkstreams(
       needsYou: list.filter((i) => i.group === "needs-you").length,
       inProgress: list.filter((i) => i.group === "in-progress").length,
       settled: (list.length > 0 || archivedIn.has(section.id)) && list.every((i) => i.group === "done"),
+      ...(notes[section.id] ? { note: notes[section.id] } : {}),
     };
     const at = closedAt[section.id] ?? 0;
     const newSinceClose = list.some((i) => i.thread.createdAt > at || i.thread.latestAttentionAt > at);

@@ -317,6 +317,7 @@ function Section({
   more = false,
   collapsed,
   onToggle,
+  note,
   aside,
   children,
 }: {
@@ -326,6 +327,8 @@ function Section({
   more?: boolean;
   collapsed: boolean;
   onToggle: () => void;
+  /** A short muted note shown after the title (a workstream's attached note). */
+  note?: { text: string; attention?: boolean };
   /** Controls at the end of the heading, beside the toggle. */
   aside?: ReactNode;
   children: ReactNode;
@@ -341,6 +344,16 @@ function Section({
         >
           <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} className="size-3.5 shrink-0" />
           <span className="truncate">{title}</span>
+          {note ? (
+            <span
+              className={cn(
+                "truncate font-normal",
+                note.attention ? "text-[var(--destructive-text)]" : "text-muted-foreground/70",
+              )}
+            >
+              {note.text}
+            </span>
+          ) : null}
           {count > 0 ? (
             <span className="tabular-nums text-muted-foreground/70">
               {count}
@@ -510,6 +523,7 @@ function WorkstreamSections({
           count={w.items.length}
           collapsed={isCollapsed(w.section.id)}
           onToggle={() => onToggle(w.section.id)}
+          note={w.note}
           aside={
             <>
               <Rollup workstream={w} />

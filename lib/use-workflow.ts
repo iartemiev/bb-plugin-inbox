@@ -14,6 +14,7 @@ import {
   type DispatchInput,
   type DoneMap,
   type Route,
+  type SectionNotes,
   type ThreadPullRequest,
   type rpcContract,
 } from "./contract";
@@ -29,8 +30,9 @@ function useWorkflowState() {
     routes: readonly Route[];
     done: DoneMap;
     closed: ClosedMap;
+    notes: SectionNotes;
     dispatcher: { providerId: string; model: string } | null;
-  }>({ routes: [], done: {}, closed: {}, dispatcher: null });
+  }>({ routes: [], done: {}, closed: {}, notes: {}, dispatcher: null });
   const refetch = useCallback(() => {
     rpc.call("state", null).then(setState, () => {});
   }, [rpc]);
@@ -135,7 +137,7 @@ const LIFECYCLES = { experimental_lifecycles: ["active", "archived"] } as const;
 export function useInbox() {
   // Archived threads too: they fill the Archived section, a page at a time.
   const { threads, projects, sections, status, experimental_archived: archived } = useSidebarThreads(LIFECYCLES);
-  const { routes, done, closed, dispatcher, setDone, setClosed, dispatch } = useWorkflowState();
+  const { routes, done, closed, notes, dispatcher, setDone, setClosed, dispatch } = useWorkflowState();
   const sdk = useSdk();
   // The model id's last segment reads well enough ("deepseek-v4p1-flash", "claude-haiku-5-5").
   const dispatcherLabel = dispatcher ? modelLabel(dispatcher.model) : null;
@@ -176,7 +178,7 @@ export function useInbox() {
     () => projects.map((p) => ({ id: p.id, name: p.isPersonal ? "Personal" : p.name })),
     [projects],
   );
-  const workstreams = useMemo(() => buildWorkstreams(items, sections, closed), [items, sections, closed]);
+  const workstreams = useMemo(() => buildWorkstreams(items, sections, closed, notes), [items, sections, closed, notes]);
   /** Open workstreams first, for pickers. */
   const workstreamOptions = useMemo(
     () => workstreams.open.concat(workstreams.closed).map((w) => ({ id: w.section.id, name: w.section.name })),

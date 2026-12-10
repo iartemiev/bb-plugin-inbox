@@ -45,6 +45,15 @@ export type DoneMap = z.infer<typeof doneSchema>;
 export const closedSchema = z.record(z.string(), z.number());
 export type ClosedMap = z.infer<typeof closedSchema>;
 
+/** A short muted note another plugin attaches to a workstream (section id → note). */
+export const sectionNotesSchema = z.record(z.string(), z.object({ text: z.string(), attention: z.boolean().optional() }));
+export type SectionNotes = z.infer<typeof sectionNotesSchema>;
+export type SectionNote = SectionNotes[string];
+
+/** Notes by the source that set them. */
+export const sectionNotesBySourceSchema = z.record(z.string(), sectionNotesSchema);
+export type SectionNotesBySource = z.infer<typeof sectionNotesBySourceSchema>;
+
 /** A file uploaded through bb's attachment pipeline (the SDK's `UploadedPromptAttachment`). */
 export const attachmentSchema = z.object({
   type: z.enum(["localImage", "localFile"]),
@@ -81,6 +90,7 @@ export const rpcContract = defineRpcContract({
       routes: z.array(routeSchema),
       done: doneSchema,
       closed: closedSchema,
+      notes: sectionNotesSchema,
       dispatcher: z.object({ providerId: z.string(), model: z.string() }),
     }),
   },
@@ -101,6 +111,11 @@ export const rpcContract = defineRpcContract({
   setDone: { input: z.object({ threadId: z.string(), done: z.boolean() }), output: z.object({ ok: z.literal(true) }) },
   /** Close a workstream (it leaves the workstream view until new work lands in it), or reopen it. */
   setClosed: { input: z.object({ sectionId: z.string(), closed: z.boolean() }), output: z.object({ ok: z.literal(true) }) },
+  /** Replaces every note this source set before. */
+  setSectionNotes: {
+    input: z.object({ source: z.string().min(1), notes: sectionNotesSchema }),
+    output: z.object({ ok: z.literal(true) }),
+  },
   dispatch: {
     input: dispatchInputSchema,
     output: z.object({ threadId: z.string() }),
