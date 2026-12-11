@@ -13,7 +13,7 @@
 //   thread or a new reply in it brings it back, so a closed workstream can't
 //   hide new work.
 import type { PluginSidebarSection } from "@get-bb/plugin-sdk/app";
-import type { ClosedMap, SectionNote, SectionNotes } from "./contract";
+import type { ClosedMap, PinnedMap, SectionNote, SectionNotes } from "./contract";
 import type { Group, InboxItem } from "./inbox";
 import { workstreamKey } from "./view.ts";
 
@@ -27,6 +27,8 @@ export interface Workstream {
   latestAt: number;
   /** A short muted note another plugin attached to this workstream's heading. */
   note?: SectionNote;
+  /** When you pinned it; pinned workstreams lead the inbox. */
+  pinnedAt?: number;
 }
 
 export interface Workstreams {
@@ -67,6 +69,7 @@ export function buildWorkstreams(
   sections: readonly PluginSidebarSection[],
   closedAt: Readonly<ClosedMap>,
   notes: Readonly<SectionNotes>,
+  pinned: Readonly<PinnedMap> = {},
 ): Workstreams {
   const known = new Set(sections.map((s) => s.id));
   const bySection = new Map<string, InboxItem[]>();
@@ -102,6 +105,7 @@ export function buildWorkstreams(
       inProgress: list.filter((i) => i.group === "in-progress").length,
       settled: (list.length > 0 || archivedIn.has(section.id)) && list.every((i) => i.group === "done"),
       ...(notes[section.id] ? { note: notes[section.id] } : {}),
+      ...(pinned[section.id] ? { pinnedAt: pinned[section.id] } : {}),
     };
     const at = closedAt[section.id] ?? 0;
     const newSinceClose = list.some((i) => i.thread.createdAt > at || i.thread.latestAttentionAt > at);

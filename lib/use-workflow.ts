@@ -13,16 +13,18 @@ import {
   type ClosedMap,
   type DispatchInput,
   type DoneMap,
+  type PinnedMap,
   type Route,
   type SectionNotes,
   type ThreadPullRequest,
   type rpcContract,
 } from "./contract";
 import { buildInbox, buildLineage, treePullRequests, type Group, type InboxItem } from "./inbox";
-import { buildWorkstreams, statusSections, workstreamRowKey, type Status, type Workstream, type Workstreams } from "./workstreams";
+import { buildWorkstreams, statusSections, threadRows, workstreamRowKey, type Status, type Workstream, type Workstreams } from "./workstreams";
+import { isPinnedItem, pinnedItems, pinWorkstreams } from "./pins";
 import { usePullRequests } from "./pull-requests";
 
-/** The plugin's own state: dispatcher hand-offs, what you've marked done and the workstreams you closed. */
+/** The plugin's own state: dispatcher hand-offs, what you've marked done and the workstreams you closed or pinned. */
 function useWorkflowState() {
   const rpc = useRpc<typeof rpcContract>();
   const sdk = useSdk();
@@ -30,9 +32,10 @@ function useWorkflowState() {
     routes: readonly Route[];
     done: DoneMap;
     closed: ClosedMap;
+    pinned: PinnedMap;
     notes: SectionNotes;
     dispatcher: { providerId: string; model: string } | null;
-  }>({ routes: [], done: {}, closed: {}, notes: {}, dispatcher: null });
+  }>({ routes: [], done: {}, closed: {}, pinned: {}, notes: {}, dispatcher: null });
   const refetch = useCallback(() => {
     rpc.call("state", null).then(setState, () => {});
   }, [rpc]);
@@ -66,11 +69,23 @@ function useWorkflowState() {
     },
     [rpc],
   );
+  const setPinned = useCallback(
+    async (sectionId: string, pinned: boolean) => {
+      setState((s) => {
+        const next = { ...s.pinned };
+        if (pinned) next[sectionId] = Date.now();
+        else delete next[sectionId];
+        return { ...s, pinned: next };
+      });
+      await rpc.call("setPinned", { sectionId, pinned });
+    },
+    [rpc],
+  );
   const dispatch = useCallback(
     async (input: DispatchInput) => (await rpc.call("dispatch", input)).threadId,
     [rpc],
   );
-  return { ...state, setDone, setClosed, dispatch };
+  return { ...state, setDone, setClosed, setPinned, dispatch };
 }
 
 /** How often open PRs are re-read, so reviews and merges show up without a new turn. */
@@ -137,7 +152,7 @@ const LIFECYCLES = { experimental_lifecycles: ["active", "archived"] } as const;
 export function useInbox() {
   // Archived threads too: they fill the Archived section, a page at a time.
   const { threads, projects, sections, status, experimental_archived: archived } = useSidebarThreads(LIFECYCLES);
-  const { routes, done, closed, notes, dispatcher, setDone, setClosed, dispatch } = useWorkflowState();
+  const { routes, done, closed, pinned, notes, dispatcher, setDone, setClosed, setPinned, dispatch } = useWorkflowState();
   const sdk = useSdk();
   // The model id's last segment reads well enough ("deepseek-v4p1-flash", "claude-haiku-5-5").
   const dispatcherLabel = dispatcher ? modelLabel(dispatcher.model) : null;
@@ -178,7 +193,7 @@ export function useInbox() {
     () => projects.map((p) => ({ id: p.id, name: p.isPersonal ? "Personal" : p.name })),
     [projects],
   );
-  const workstreams = useMemo(() => buildWorkstreams(items, sections, closed, notes), [items, sections, closed, notes]);
+  const workstreams = useMemo(() => buildWorkstreams(items, sections, closed, notes, pinned), [items, sections, closed, notes, pinned]);
   /** Open workstreams first, for pickers. */
   const workstreamOptions = useMemo(
     () => workstreams.open.concat(workstreams.closed).map((w) => ({ id: w.section.id, name: w.section.name })),
@@ -190,6 +205,7 @@ export function useInbox() {
     workstreamOptions,
     createWorkstream,
     setClosed,
+    setPinned,
     items,
     routes,
     projectOptions,
@@ -337,17 +353,26 @@ export function useInboxList(items: readonly InboxItem[], projectName: ReadonlyM
       loose: workstreams.loose.filter((i) => shown.has(i)),
     };
   }, [visible, workstreams, query, activeProject]);
-  const workstreamSections = useMemo(
-    () => statusSections(visibleWorkstreams.open, visibleWorkstreams.loose),
-    [visibleWorkstreams],
+  // Pinned rows lead the inbox in either layout and leave their usual place.
+  const pinning = useMemo(() => {
+    if (layout === "workstreams") return pinWorkstreams(visibleWorkstreams.open, visibleWorkstreams.loose);
+    return { pinned: threadRows(pinnedItems(visible)), open: visibleWorkstreams.open, loose: visibleWorkstreams.loose };
+  }, [layout, visible, visibleWorkstreams]);
+  const workstreamSections = useMemo(() => statusSections(pinning.open, pinning.loose), [pinning]);
+  const [pinnedCollapsed, setPinnedCollapsed] = usePersistentState("pinned-collapsed", false);
+  const pinnedKeys = useMemo(
+    () => pinning.pinned.map((row) => (row.kind === "workstream" ? workstreamRowKey(row.workstream) : row.item.thread.id)),
+    [pinning],
   );
 
   // Keyboard order follows what's on screen: section order, collapsed sections skipped.
   const ordered = useMemo(() => {
     const searching = query.trim().length > 0;
     const dispatching = visible.filter((i) => i.group === "dispatching").map((i) => i.thread.id);
+    const pinned = !searching && pinnedCollapsed ? [] : pinnedKeys;
     if (layout === "workstreams") {
-      return dispatching.concat(
+      return pinned.concat(
+        dispatching,
         STATUS_ORDER.flatMap((g) =>
           !searching && collapsedGroups.includes(g)
             ? []
@@ -357,12 +382,15 @@ export function useInboxList(items: readonly InboxItem[], projectName: ReadonlyM
         ),
       );
     }
-    return dispatching.concat(
+    return pinned.concat(
+      dispatching,
       SECTION_ORDER.flatMap((g) =>
-        !searching && collapsedGroups.includes(g) ? [] : visible.filter((i) => i.group === g).map((i) => i.thread.id),
+        !searching && collapsedGroups.includes(g)
+          ? []
+          : visible.filter((i) => i.group === g && !isPinnedItem(i)).map((i) => i.thread.id),
       ),
     );
-  }, [visible, collapsedGroups, query, layout, workstreamSections]);
+  }, [visible, collapsedGroups, query, layout, workstreamSections, pinnedKeys, pinnedCollapsed]);
 
   const toggleClosed = useCallback(() => setClosedOpen((open) => !open), [setClosedOpen]);
 
@@ -386,6 +414,9 @@ export function useInboxList(items: readonly InboxItem[], projectName: ReadonlyM
     layout,
     setLayout,
     workstreamSections,
+    pinned: pinning.pinned,
+    pinnedCollapsed,
+    togglePinned: () => setPinnedCollapsed((collapsed) => !collapsed),
     closedWorkstreams: visibleWorkstreams.closed,
     closedOpen,
     toggleClosed,
@@ -398,6 +429,10 @@ export function workstreamPaneProps(inbox: ReturnType<typeof useInbox>, list: Re
     layout: list.layout,
     onLayoutChange: list.setLayout,
     workstreamSections: list.workstreamSections,
+    pinned: list.pinned,
+    pinnedCollapsed: list.pinnedCollapsed,
+    onTogglePinned: list.togglePinned,
+    onSetPinned: (sectionId: string, pinned: boolean) => void inbox.setPinned(sectionId, pinned),
     closedWorkstreams: list.closedWorkstreams,
     workstreamOptions: inbox.workstreamOptions,
     closedOpen: list.closedOpen,

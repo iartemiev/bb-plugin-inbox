@@ -45,6 +45,10 @@ export type DoneMap = z.infer<typeof doneSchema>;
 export const closedSchema = z.record(z.string(), z.number());
 export type ClosedMap = z.infer<typeof closedSchema>;
 
+/** Workstream (bb thread section id) → when you pinned it (epoch ms). bb can't pin a section, so we keep this. */
+export const pinnedSchema = z.record(z.string(), z.number());
+export type PinnedMap = z.infer<typeof pinnedSchema>;
+
 /** A short muted note another plugin attaches to a workstream (section id → note). */
 export const sectionNotesSchema = z.record(z.string(), z.object({ text: z.string(), attention: z.boolean().optional() }));
 export type SectionNotes = z.infer<typeof sectionNotesSchema>;
@@ -90,6 +94,7 @@ export const rpcContract = defineRpcContract({
       routes: z.array(routeSchema),
       done: doneSchema,
       closed: closedSchema,
+      pinned: pinnedSchema,
       notes: sectionNotesSchema,
       dispatcher: z.object({ providerId: z.string(), model: z.string() }),
     }),
@@ -111,6 +116,8 @@ export const rpcContract = defineRpcContract({
   setDone: { input: z.object({ threadId: z.string(), done: z.boolean() }), output: z.object({ ok: z.literal(true) }) },
   /** Close a workstream (it leaves the workstream view until new work lands in it), or reopen it. */
   setClosed: { input: z.object({ sectionId: z.string(), closed: z.boolean() }), output: z.object({ ok: z.literal(true) }) },
+  /** Pin a workstream to the top of the inbox, or unpin it. */
+  setPinned: { input: z.object({ sectionId: z.string(), pinned: z.boolean() }), output: z.object({ ok: z.literal(true) }) },
   /** Replaces every note this source set before. */
   setSectionNotes: {
     input: z.object({ source: z.string().min(1), notes: sectionNotesSchema }),

@@ -4,12 +4,14 @@
 // progress and Done. Right: either the compose view ("What needs doing?"),
 // which hands your words to a dispatcher agent, or the selected item: its
 // header and bb's own live chat, where you answer questions and approvals
-// natively, or a workstream's view (…/workflow/ws/<sectionId>): its threads by
-// status. Everything comes from bb's thread state (lib/inbox.ts).
+// natively. Opening a workstream adds a column (resizable) between the two
+// (…/workflow/ws/<sectionId>[/<threadId>]): its threads by status, beside
+// whatever the main pane shows, until you close it. Everything comes from
+// bb's thread state (lib/inbox.ts).
 //
 // Shortcuts are bb commands (lib/commands.ts): ⌘⌥N new task, ⌘⌥E mark done,
 // ⌘⌥J/K next or previous item, ⌘⌥B hide or show the inbox, ⌘⌥F search. They're in bb's command palette and
-// rebindable in its settings. In the list, J/K or ↑/↓ move; Esc closes a thread.
+// rebindable in its settings. In the list, J/K or ↑/↓ move; Esc closes a thread (never the column).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { definePluginApp, useBbNavigate, type PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
@@ -28,16 +30,29 @@ import { ComposeView } from "@/components/workflow/compose";
 import { Detail } from "@/components/workflow/detail";
 import { SidebarInbox } from "@/components/workflow/sidebar-inbox";
 import { BoardPage } from "@/components/workflow/board";
-import { WorkstreamView } from "@/components/workflow/workstream-view";
-import { COMPOSE, LIST, parseView, viewKey, workstreamKey } from "@/lib/view";
+import { WorkstreamColumn } from "@/components/workflow/workstream-column";
+import { COMPOSE, LIST, pagePath, parsePage, parseView, viewKey, workstreamIdOfKey, workstreamKey } from "@/lib/view";
 import { sidebarInbox, useSidebarInbox } from "@/lib/sidebar-inbox";
 import { GROUPS, InboxPane } from "@/components/workflow/inbox";
 
 const PANEL_PATH = "workflow";
 const INBOX_WIDTH = { min: 300, default: 400, max: 720 };
+const COLUMN_WIDTH = { min: 260, default: 340, max: 560 };
 
-/** A drag handle between the inbox and the detail pane. Double-click resets it. */
-function ResizeHandle({ width, onWidth }: { width: number; onWidth: (width: number) => void }) {
+type WidthLimits = { min: number; default: number; max: number };
+
+/** A drag handle on the right edge of a pane (the inbox or the workstream column). Double-click resets it. */
+function ResizeHandle({
+  width,
+  onWidth,
+  limits,
+  label,
+}: {
+  width: number;
+  onWidth: (width: number) => void;
+  limits: WidthLimits;
+  label: string;
+}) {
   const [dragging, setDragging] = useState(false);
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -45,7 +60,7 @@ function ResizeHandle({ width, onWidth }: { width: number; onWidth: (width: numb
     const startWidth = width;
     setDragging(true);
     const move = (e: PointerEvent) =>
-      onWidth(Math.min(INBOX_WIDTH.max, Math.max(INBOX_WIDTH.min, startWidth + e.clientX - startX)));
+      onWidth(Math.min(limits.max, Math.max(limits.min, startWidth + e.clientX - startX)));
     const up = () => {
       setDragging(false);
       window.removeEventListener("pointermove", move);
@@ -58,16 +73,16 @@ function ResizeHandle({ width, onWidth }: { width: number; onWidth: (width: numb
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize inbox"
+      aria-label={label}
       aria-valuenow={width}
-      aria-valuemin={INBOX_WIDTH.min}
-      aria-valuemax={INBOX_WIDTH.max}
+      aria-valuemin={limits.min}
+      aria-valuemax={limits.max}
       tabIndex={0}
       onPointerDown={onPointerDown}
-      onDoubleClick={() => onWidth(INBOX_WIDTH.default)}
+      onDoubleClick={() => onWidth(limits.default)}
       onKeyDown={(event) => {
-        if (event.key === "ArrowLeft") onWidth(Math.max(INBOX_WIDTH.min, width - 24));
-        if (event.key === "ArrowRight") onWidth(Math.min(INBOX_WIDTH.max, width + 24));
+        if (event.key === "ArrowLeft") onWidth(Math.max(limits.min, width - 24));
+        if (event.key === "ArrowRight") onWidth(Math.min(limits.max, width + 24));
       }}
       className="group/handle relative z-20 -mx-1 w-2 shrink-0 cursor-col-resize focus-visible:outline-none"
     >
@@ -102,6 +117,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
 
   const [inboxWidth, setInboxWidth] = usePersistentState("inbox-width", INBOX_WIDTH.default);
   const [inboxOpenSetting, setInboxOpen] = usePersistentState("inbox-open", true);
+  const [columnWidth, setColumnWidth] = usePersistentState("workstream-width", COLUMN_WIDTH.default);
   // While the sidebar inbox is on screen, it is the inbox: no second column here.
   const sidebarInboxShown = useSidebarInbox().mounted > 0;
   const inboxOpen = inboxOpenSetting && !sidebarInboxShown;
@@ -115,20 +131,24 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
 
   // Tell the sidebar inbox what's open here, so it can highlight it.
   useEffect(() => {
-    sidebarInbox.setView(viewKey(parseView(subPath)));
+    const page = parsePage(subPath);
+    sidebarInbox.setView(pagePath(page.workstreamId, viewKey(page.view)));
     return () => sidebarInbox.setView("");
   }, [subPath]);
 
   // Selection lives in the URL (…/workflow/<threadId>); …/workflow/new is the compose view.
-  const view = parseView(subPath);
-  const urlKey = viewKey(view);
+  // …/workflow/ws/<sectionId>[/<main>] adds a workstream's column beside either.
+  const { view, workstreamId } = parsePage(subPath);
+  const mainKey = viewKey(view);
+  const urlKey = pagePath(workstreamId, mainKey);
   const viewId = view.kind === "thread" ? view.threadId : "";
-  const workstreamId = view.kind === "workstream" ? view.sectionId : null;
   const workstreamView = workstreamId
     ? (inbox.workstreams.open.find((w) => w.section.id === workstreamId) ??
       inbox.workstreams.closed.find((w) => w.section.id === workstreamId) ??
       null)
     : null;
+  // The column shows while its workstream loads; a workstream that's gone has none.
+  const columnShown = !!workstreamId && (!!workstreamView || loading);
   const workstreamClosed = !!workstreamId && inbox.workstreams.closed.some((w) => w.section.id === workstreamId);
   // Any thread can be open: an inbox item, one of its sub-threads, or a
   // dispatcher. `selected` is the inbox item it belongs to, which the inbox
@@ -138,28 +158,43 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
       items.find((i) => i.descendants.some((d) => d.id === viewId)) ??
       null)
     : null;
-  // The inbox row that's open: a thread's, or `ws/<sectionId>` for a workstream's.
-  const selectedKey = workstreamId ? urlKey : (selected?.thread.id ?? null);
+  // Where ⌘⌥J/K and J/K step from: the open thread's row, else the open workstream's.
+  const selectedKey = selected?.thread.id ?? (workstreamId ? workstreamKey(workstreamId) : null);
   // Opening an item or the compose view adds a history entry, so bb's back and
   // forward walk them like native threads. Automatic moves (following a
   // dispatcher, restoring where you were) replace the current entry instead.
-  const select = useCallback(
-    (threadId: string, options?: { replace?: boolean }) =>
-      navigate.toPluginPanel(PANEL_PATH, { subPath: threadId, replace: options?.replace ?? false }),
+  // The workstream column stays through all of them, until you close it.
+  const go = useCallback(
+    (column: string | null, main: string, options?: { replace?: boolean }) =>
+      navigate.toPluginPanel(PANEL_PATH, { subPath: pagePath(column, main), replace: options?.replace ?? false }),
     [navigate],
   );
-  const openWorkstream = useCallback((sectionId: string) => select(workstreamKey(sectionId)), [select]);
+  const select = useCallback(
+    (threadId: string, options?: { replace?: boolean }) => go(workstreamId, threadId, options),
+    [go, workstreamId],
+  );
+  // Opening a workstream leaves the main pane alone; on a phone it is its own screen.
+  const openWorkstream = useCallback(
+    (sectionId: string, options?: { replace?: boolean }) => go(sectionId, compact ? "" : mainKey, options),
+    [go, compact, mainKey],
+  );
+  const closeWorkstream = useCallback(() => go(null, mainKey), [go, mainKey]);
   const compose = useCallback(() => {
-    navigate.toPluginPanel(PANEL_PATH, { subPath: COMPOSE });
+    go(compact ? null : workstreamId, COMPOSE);
     setComposeFocus((n) => n + 1);
-  }, [navigate]);
+  }, [go, compact, workstreamId]);
   const toList = useCallback(() => navigate.toPluginPanel(PANEL_PATH, { subPath: LIST }), [navigate]);
-  // The workstream the open thread belongs to, for its way back.
+  // The workstream the open thread belongs to, for its chip.
   const threadSectionId = selected?.thread.sectionId ?? threadById.get(viewId)?.sectionId;
   const threadWorkstream = (() => {
     const option = workstreamOptions.find((w) => w.id === threadSectionId);
     return option ? { id: option.id, name: option.name } : null;
   })();
+
+  // A workstream that's gone (deleted, or a stale link) has no column.
+  useEffect(() => {
+    if (workstreamId && !loading && !workstreamView) go(null, compact ? LIST : mainKey, { replace: true });
+  }, [workstreamId, loading, workstreamView]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // bb opens the panel at its bare root when you come back from another rail
   // item. Treat that as "where was I?" and restore the last view, replacing
@@ -197,7 +232,9 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
     const at = ordered.findIndex((id) => id === selectedKey);
     const next = ordered[at === -1 ? (step === 1 ? 0 : ordered.length - 1) : Math.min(ordered.length - 1, Math.max(0, at + step))];
     if (!next || next === selectedKey) return;
-    select(next, { replace: true });
+    const sectionId = workstreamIdOfKey(next);
+    if (sectionId) openWorkstream(sectionId, { replace: true });
+    else select(next, { replace: true });
     const row = listRef.current?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(next)}"]`);
     if (focus) row?.focus();
     else row?.scrollIntoView({ block: "nearest" });
@@ -223,7 +260,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
   // Only what has to be local: moving through the list while it has focus, and Esc.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
-    if (event.key === "Escape" && (viewId || workstreamId)) {
+    if (event.key === "Escape" && viewId) {
       event.preventDefault();
       compose();
       return;
@@ -236,7 +273,9 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
   };
 
   if (compact) {
-    const showList = view.kind === "list" || view.kind === "none";
+    // A workstream with no thread open is its own screen.
+    const showColumn = !!workstreamId && view.kind === "compose";
+    const showList = !showColumn && (view.kind === "list" || view.kind === "none");
     return (
       <div className="h-full min-h-0 bg-[var(--surface-recessed-soft-solid)]">
         {showList ? (
@@ -280,17 +319,17 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
               onSetDone={(item, done) => void markDone(item, done)}
               onOpen={select}
               onClose={toList}
-              onBack={toList}
+              onBack={workstreamId ? () => go(workstreamId, "") : toList}
               workstream={threadWorkstream}
               onOpenWorkstream={openWorkstream}
             />
           </div>
-        ) : workstreamId ? (
+        ) : showColumn ? (
           <div className="h-full bg-background">
-            <WorkstreamView
+            <WorkstreamColumn
               workstream={workstreamView}
               closed={workstreamClosed}
-              loading={loading}
+              selectedId={null}
               now={now}
               projectName={projectName}
               collapsedGroups={collapsedGroups}
@@ -300,7 +339,6 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
               onSelect={select}
               onSetDone={markDone}
               onSetClosed={(id, closed) => void inbox.setClosed(id, closed)}
-              onInbox={toList}
               onClose={toList}
               onBack={toList}
             />
@@ -352,7 +390,8 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
               query={query}
               onQueryChange={setQuery}
               searchRef={searchRef}
-              selectedId={selectedKey}
+              selectedId={selected?.thread.id ?? null}
+              openWorkstreamId={workstreamId}
               onOpenWorkstream={openWorkstream}
               projectName={projectName}
               now={now}
@@ -361,14 +400,40 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
               onSelect={select}
               onSetDone={markDone}
               onCompose={compose}
-              composing={!viewId && !workstreamId}
+              composing={!viewId}
               onCollapse={() => setInboxOpen(false)}
               loading={loading}
               archivedMore={archivedMore}
               {...workstreamProps}
             />
           </aside>
-          <ResizeHandle width={inboxWidth} onWidth={setInboxWidth} />
+          <ResizeHandle width={inboxWidth} onWidth={setInboxWidth} limits={INBOX_WIDTH} label="Resize inbox" />
+        </>
+      ) : null}
+      {columnShown ? (
+        <>
+          <aside
+            style={{ width: columnWidth }}
+            className="shrink-0 bg-[var(--surface-recessed-soft-solid)]"
+            aria-label="Workstream"
+          >
+            <WorkstreamColumn
+              workstream={workstreamView}
+              closed={workstreamClosed}
+              selectedId={selected?.thread.id ?? null}
+              now={now}
+              projectName={projectName}
+              collapsedGroups={collapsedGroups}
+              onToggleGroup={toggleGroup}
+              inboxHidden={!inboxOpen && !sidebarInboxShown}
+              onShowInbox={() => setInboxOpen(true)}
+              onSelect={select}
+              onSetDone={markDone}
+              onSetClosed={(id, closed) => void inbox.setClosed(id, closed)}
+              onClose={closeWorkstream}
+            />
+          </aside>
+          <ResizeHandle width={columnWidth} onWidth={setColumnWidth} limits={COLUMN_WIDTH} label="Resize workstream" />
         </>
       ) : null}
       <main className="min-w-0 flex-1">
@@ -383,7 +448,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
             projectName={projectName}
             pullRequestsOf={pullRequestsOf}
             dispatcherLabel={dispatcherLabel}
-            inboxHidden={!inboxOpen && !sidebarInboxShown}
+            inboxHidden={!inboxOpen && !columnShown}
             onShowInbox={() => setInboxOpen(true)}
             onSetDone={(item, done) => void markDone(item, done)}
             onOpen={select}
@@ -391,29 +456,9 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
             workstream={threadWorkstream}
             onOpenWorkstream={openWorkstream}
           />
-        ) : workstreamId ? (
-          <WorkstreamView
-            workstream={workstreamView}
-            closed={workstreamClosed}
-            loading={loading}
-            now={now}
-            projectName={projectName}
-            collapsedGroups={collapsedGroups}
-            onToggleGroup={toggleGroup}
-            inboxHidden={!inboxOpen && !sidebarInboxShown}
-            onShowInbox={() => setInboxOpen(true)}
-            onSelect={select}
-            onSetDone={markDone}
-            onSetClosed={(id, closed) => void inbox.setClosed(id, closed)}
-            onInbox={() => {
-              setInboxOpen(true);
-              compose();
-            }}
-            onClose={compose}
-          />
         ) : (
           <div className="relative h-full">
-            {!inboxOpen && !sidebarInboxShown ? (
+            {!inboxOpen && !sidebarInboxShown && !columnShown ? (
               <button
                 type="button"
                 onClick={() => setInboxOpen(true)}

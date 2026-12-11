@@ -9,7 +9,7 @@ import { useBbNavigate, type PluginThreadListProps } from "@get-bb/plugin-sdk/ap
 import { sidebarInbox, useSidebarInbox } from "@/lib/sidebar-inbox";
 import { useInbox, useInboxList, useNow, workstreamPaneProps } from "@/lib/use-workflow";
 import type { InboxItem } from "@/lib/inbox";
-import { parseView, workstreamKey } from "@/lib/view";
+import { COMPOSE, pagePath, parsePage, viewKey } from "@/lib/view";
 import { InboxPane } from "./inbox";
 
 const PANEL_PATH = "workflow";
@@ -24,26 +24,28 @@ export function SidebarInbox({ activeThreadId, onNavigate }: PluginThreadListPro
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => sidebarInbox.mount(), []);
 
-  // Highlight what's open: the Workflow page's workstream or thread, else bb's own thread route.
-  const openWorkstream = parseView(view).kind === "workstream" ? view : null;
-  const openId = view || activeThreadId;
+  // Highlight what's open: the Workflow page's workstream column and thread, else bb's own thread route.
+  const page = parsePage(view);
+  const openWorkstreamId = page.workstreamId;
+  const openId = view ? (page.view.kind === "thread" ? page.view.threadId : "") : activeThreadId;
   const selected =
-    openId && !openWorkstream
+    openId
       ? (items.find((i) => i.thread.id === openId) ?? items.find((i) => i.descendants.some((d) => d.id === openId)))
       : undefined;
 
   const open = (threadId: string) => {
     if (openIn === "native") navigate.toThread(threadId);
-    else navigate.toPluginPanel(PANEL_PATH, { subPath: threadId });
+    else navigate.toPluginPanel(PANEL_PATH, { subPath: pagePath(openWorkstreamId, threadId) });
     onNavigate();
   };
-  // bb's own thread view can't show a workstream, so these always open our page.
+  // bb's own thread view can't show a workstream, so these always open our page,
+  // with the column beside whatever the page shows now.
   const openWorkstreamView = (sectionId: string) => {
-    navigate.toPluginPanel(PANEL_PATH, { subPath: workstreamKey(sectionId) });
+    navigate.toPluginPanel(PANEL_PATH, { subPath: pagePath(sectionId, viewKey(page.view)) });
     onNavigate();
   };
   const compose = () => {
-    navigate.toPluginPanel(PANEL_PATH, { subPath: "new" });
+    navigate.toPluginPanel(PANEL_PATH, { subPath: pagePath(openWorkstreamId, COMPOSE) });
     onNavigate();
   };
   const markDone = (item: InboxItem, done: boolean) => void setDone(item.thread.id, done);
@@ -57,7 +59,8 @@ export function SidebarInbox({ activeThreadId, onNavigate }: PluginThreadListPro
       query={list.query}
       onQueryChange={list.setQuery}
       searchRef={searchRef}
-      selectedId={openWorkstream ?? selected?.thread.id ?? null}
+      selectedId={selected?.thread.id ?? null}
+      openWorkstreamId={openWorkstreamId}
       projectName={projectName}
       now={now}
       collapsedGroups={list.collapsedGroups}

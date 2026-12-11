@@ -17,6 +17,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { createPullRequestTracker } from "./server/pull-requests";
 import {
   closedSchema,
+  pinnedSchema,
   CONFIG_CHANGED,
   dispatcherConfigSchema,
   doneSchema,
@@ -27,6 +28,7 @@ import {
   sectionNotesBySourceSchema,
   type Attachment,
   type ClosedMap,
+  type PinnedMap,
   type DispatchInput,
   type DispatcherConfig,
   type DoneMap,
@@ -48,6 +50,7 @@ const CONFIG_KEY = "dispatcher-config";
 const ROUTES_KEY = "dispatches";
 const DONE_KEY = "done";
 const CLOSED_KEY = "closed-workstreams";
+const PINNED_KEY = "pinned-workstreams";
 const SECTION_NOTES_KEY = "section-notes";
 /** Marks the one-time hide of dispatchers that handed off before we hid them. */
 const HIDDEN_DISPATCHERS_KEY = "hidden-dispatchers-v1";
@@ -124,12 +127,18 @@ export default async function plugin(bb: BbPluginApi) {
     bb.realtime.publish(ROUTES_CHANGED, null);
   }
 
-  // Workstreams are bb's own thread sections; the only thing we add is that
-  // you can close one. Closing is yours to do, like done: the inbox offers it
-  // once a workstream's threads are all done, but never closes one for you.
+  // Workstreams are bb's own thread sections; all we add is that you can
+  // close one, and pin one (bb can't pin a section). Closing is yours to do,
+  // like done: the inbox offers it once a workstream's threads are all done,
+  // but never closes one for you.
   const closed: ClosedMap = closedSchema.catch({}).parse((await bb.storage.kv.get(CLOSED_KEY)) ?? {});
   async function saveClosed() {
     await bb.storage.kv.set(CLOSED_KEY, closed);
+    bb.realtime.publish(ROUTES_CHANGED, null);
+  }
+  const pinned: PinnedMap = pinnedSchema.catch({}).parse((await bb.storage.kv.get(PINNED_KEY)) ?? {});
+  async function savePinned() {
+    await bb.storage.kv.set(PINNED_KEY, pinned);
     bb.realtime.publish(ROUTES_CHANGED, null);
   }
 
@@ -230,6 +239,7 @@ export default async function plugin(bb: BbPluginApi) {
       routes: [...routes.values()],
       done,
       closed,
+      pinned,
       notes: Object.values(notesBySource).reduce<SectionNotes>((all, notes) => ({ ...all, ...notes }), {}),
       dispatcher: { providerId: current.providerId, model: current.model },
     }),
@@ -259,6 +269,12 @@ export default async function plugin(bb: BbPluginApi) {
       if (isClosed) closed[sectionId] = Date.now();
       else delete closed[sectionId];
       await saveClosed();
+      return { ok: true as const };
+    },
+    setPinned: async ({ sectionId, pinned: isPinned }) => {
+      if (isPinned) pinned[sectionId] = Date.now();
+      else delete pinned[sectionId];
+      await savePinned();
       return { ok: true as const };
     },
     setSectionNotes: async ({ source, notes }) => {

@@ -17,6 +17,13 @@ A bb plugin page for delegating work and keeping track of it.
   project. "Choose model" skips the dispatcher: the work starts directly in
   the chosen project (Personal if none) with that provider and model, as a
   normal thread that shows up in the inbox like any other.
+- **Pinned**: pinned threads (bb's own pin, from a row's menu) sit in a
+  Pinned section above everything else, in both layouts and in the sidebar
+  inbox, in bb's pin order, and leave their usual place. In the workstream
+  layout you can pin a workstream too (the pin button on its row, on hover);
+  pinned workstreams lead the section. bb can't pin a thread section, so this
+  pin is the plugin's own. A workstream whose one thread is pinned shows just
+  that thread's row.
 - **Workstreams**: group threads by what they're for ("Verse", "Passkeys").
   A workstream is one of bb's own thread sections, so `bb thread section`
   and `--section` on `bb thread spawn` / `update` manage them too. The layers
@@ -26,10 +33,12 @@ A bb plugin page for delegating work and keeping track of it.
   note, its counts ("2 need you · 1 working") and the latest activity time;
   threads in no workstream are ordinary rows in their own section, "New
   workstream" stays at the top, and closed workstreams stay in a collapsed
-  "Closed" section below. Clicking a workstream row opens its view in the
-  Workflow page: its name, note and counts, Close once everything is done or
-  Reopen, and its threads grouped Needs you / In progress / Done. The sidebar
-  inbox shows the same rows, and a workstream row there opens that view. Move
+  "Closed" section below. Clicking a workstream row opens a resizable
+  column beside the thread you were on: its name, note and counts, Close once
+  everything is done or Reopen, and its threads grouped Needs you / In progress
+  / Done. Picking a thread opens it in the main pane and the column stays until
+  you close it (its X). The sidebar inbox shows the same rows, and a workstream
+  row there opens the same column. On a phone the workstream is its own screen. Move
   a thread from its row menu. New task has a workstream picker: Auto lets the
   dispatcher file the work (or send it to a thread already in that
   workstream), or pick one, or name a new one. A new thread or reply in a

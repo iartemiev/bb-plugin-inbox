@@ -5,6 +5,9 @@
 // own thread menu (pin, rename, archive, Move to section…) with "Mark done" /
 // "Reopen" added. bb's own "Move to section" moves a thread between workstreams.
 //
+// Pinned threads, and in the workstream layout pinned workstreams, sit in a
+// Pinned section above everything else, out of their usual place.
+//
 // The workstream layout keeps the same status sections, but each workstream
 // (one of bb's own thread sections) is a single row in the most urgent section
 // of its threads; clicking it opens the workstream's view. Threads in no
@@ -37,10 +40,11 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import type { Group, InboxItem, Reason } from "@/lib/inbox";
+import { isPinnedItem } from "@/lib/pins";
 import type { PullRequest } from "@/lib/pull-requests";
 import { relativeTime, type InboxLayout } from "@/lib/use-workflow";
 import { workstreamKey } from "@/lib/view";
-import { threadRows, workstreamRowKey, type Status, type StatusRow, type Workstream } from "@/lib/workstreams";
+import { statusOf, threadRows, workstreamRowKey, type Status, type StatusRow, type Workstream } from "@/lib/workstreams";
 import { PrHoverCard } from "./pr-hover";
 
 export const GROUPS: ReadonlyArray<{ id: Group; title: string; empty: string }> = [
@@ -510,19 +514,23 @@ const WorkstreamRow = memo(function WorkstreamRow({
   selected,
   now,
   onOpen,
+  onSetPinned,
 }: {
   workstream: Workstream;
   status: Status;
   selected: boolean;
   now: number;
   onOpen: (workstream: Workstream) => void;
+  /** Absent where workstreams can't be pinned (inside a workstream's own column). */
+  onSetPinned?: (sectionId: string, pinned: boolean) => void;
 }) {
+  const pinned = workstream.pinnedAt !== undefined;
   const quiet = status === "done";
   const color = STATUS_COLOR[status];
   const { note } = workstream;
   const hasCounts = workstream.needsYou + workstream.inProgress > 0;
   return (
-    <li role="presentation">
+    <li role="presentation" className="group/row relative">
       <button
         type="button"
         role="option"
@@ -552,7 +560,14 @@ const WorkstreamRow = memo(function WorkstreamRow({
             >
               {workstream.section.name}
             </span>
-            <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{relativeTime(workstream.latestAt, now)}</span>
+            <span
+              className={cn(
+                "shrink-0 text-[11px] tabular-nums text-muted-foreground",
+                onSetPinned && "pointer-fine:group-focus-within/row:invisible pointer-fine:group-hover/row:invisible",
+              )}
+            >
+              {relativeTime(workstream.latestAt, now)}
+            </span>
           </span>
           {note || hasCounts ? (
             <span className="mt-1 flex min-w-0 items-center gap-2 text-xs leading-5">
@@ -566,6 +581,18 @@ const WorkstreamRow = memo(function WorkstreamRow({
           ) : null}
         </span>
       </button>
+      {/* Over the row's time, on hover: a sibling of the row's button, since buttons can't nest. */}
+      {onSetPinned ? (
+        <button
+          type="button"
+          onClick={() => onSetPinned(workstream.section.id, !pinned)}
+          aria-label={pinned ? "Unpin workstream" : "Pin workstream"}
+          title={pinned ? "Unpin" : "Pin"}
+          className="absolute right-1.5 top-1.5 flex size-7 pointer-coarse:hidden cursor-pointer items-center justify-center rounded-md text-muted-foreground opacity-0 transition-[opacity,color,background-color] duration-150 hover:bg-state-hover hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring group-hover/row:opacity-100"
+        >
+          <Icon name={pinned ? "PinOff" : "Pin"} fallback="Pin" className="size-3.5" />
+        </button>
+      ) : null}
     </li>
   );
 });
@@ -574,8 +601,8 @@ const WorkstreamRow = memo(function WorkstreamRow({
 export function InboxRows({
   rows,
   label,
-  status,
   selectedId,
+  openWorkstreamId,
   now,
   projectName,
   providerById,
@@ -583,13 +610,14 @@ export function InboxRows({
   onSelect,
   onOpenWorkstream,
   onSetDone,
+  onSetPinned,
 }: {
   rows: readonly StatusRow[];
   label: string;
-  /** The section the rows sit in; colors workstream rows. */
-  status: Status;
   /** The selected row: a thread id, or `ws/<sectionId>` for a workstream. */
   selectedId: string | null;
+  /** The workstream whose column is open: its row stays highlighted beside a selected thread. */
+  openWorkstreamId?: string | null;
   now: number;
   projectName: ReadonlyMap<string, string>;
   providerById: ReadonlyMap<string, ProviderInfo>;
@@ -598,6 +626,8 @@ export function InboxRows({
   onSelect: (threadId: string) => void;
   onOpenWorkstream: (sectionId: string) => void;
   onSetDone: (item: InboxItem, done: boolean) => void;
+  /** Pin or unpin a workstream row; omit where that isn't offered. */
+  onSetPinned?: (sectionId: string, pinned: boolean) => void;
 }) {
   return (
     <ul role="listbox" aria-label={label} className="flex flex-col gap-0.5 px-2">
@@ -606,10 +636,11 @@ export function InboxRows({
           <WorkstreamRow
             key={workstreamKey(row.workstream.section.id)}
             workstream={row.workstream}
-            status={status}
-            selected={selectedId === workstreamRowKey(row.workstream)}
+            status={statusOf(row.workstream.needsYou, row.workstream.inProgress)}
+            selected={selectedId === workstreamRowKey(row.workstream) || openWorkstreamId === row.workstream.section.id}
             now={now}
             onOpen={(w) => (w.items.length === 1 ? onSelect(w.items[0]!.thread.id) : onOpenWorkstream(w.section.id))}
+            onSetPinned={onSetPinned}
           />
         ) : (
           <InboxRow
@@ -751,6 +782,8 @@ export const InboxPane = forwardRef<
     onProjectFilterChange: (projectId: string | null) => void;
     /** The selected row: a thread id, or `ws/<sectionId>` for a workstream. */
     selectedId: string | null;
+    /** The workstream whose column is open. */
+    openWorkstreamId?: string | null;
     projectName: ReadonlyMap<string, string>;
     now: number;
     collapsedGroups: readonly Group[];
@@ -772,6 +805,11 @@ export const InboxPane = forwardRef<
     layout: InboxLayout;
     onLayoutChange: (layout: InboxLayout) => void;
     workstreamSections: Record<Status, StatusRow[]>;
+    /** Pinned threads (and in the workstream layout, workstreams), kept above everything else. */
+    pinned: readonly StatusRow[];
+    pinnedCollapsed: boolean;
+    onTogglePinned: () => void;
+    onSetPinned: (sectionId: string, pinned: boolean) => void;
     closedWorkstreams: readonly Workstream[];
     workstreamOptions: readonly WorkstreamOption[];
     closedOpen: boolean;
@@ -787,12 +825,12 @@ export const InboxPane = forwardRef<
   );
   const byWorkstream = props.layout === "workstreams";
   const providerById = useProviderById();
-  const rows = (list: readonly StatusRow[], label: string, status: Status) => (
+  const rows = (list: readonly StatusRow[], label: string) => (
     <InboxRows
       rows={list}
       label={label}
-      status={status}
       selectedId={selectedId}
+      openWorkstreamId={props.openWorkstreamId}
       now={now}
       projectName={projectName}
       providerById={providerById}
@@ -800,11 +838,12 @@ export const InboxPane = forwardRef<
       onSelect={props.onSelect}
       onOpenWorkstream={props.onOpenWorkstream}
       onSetDone={props.onSetDone}
+      onSetPinned={props.onSetPinned}
     />
   );
   const byGroup = useMemo(() => {
     const by: Record<Group, InboxItem[]> = { dispatching: [], "needs-you": [], "in-progress": [], done: [], archived: [] };
-    for (const item of items) by[item.group].push(item);
+    for (const item of items) if (!isPinnedItem(item)) by[item.group].push(item);
     return by;
   }, [items]);
   const projects = useMemo(() => {
@@ -814,7 +853,7 @@ export const InboxPane = forwardRef<
       .map(([id, count]) => ({ id, name: projectName.get(id) ?? "Project", count }))
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   }, [props.allItems, projectName]);
-  const needs = byGroup["needs-you"].length;
+  const needs = items.filter((i) => i.group === "needs-you").length;
   const filtering = query.trim().length > 0 || props.projectFilter !== null;
 
   return (
@@ -902,6 +941,16 @@ export const InboxPane = forwardRef<
       <ProjectFilter projects={projects} value={props.projectFilter} onChange={props.onProjectFilterChange} />
 
       <div ref={ref} className="min-h-0 flex-1 overflow-y-auto pb-6">
+        {props.pinned.length > 0 ? (
+          <Section
+            title="Pinned"
+            count={props.pinned.length}
+            collapsed={!query.trim() && props.pinnedCollapsed}
+            onToggle={props.onTogglePinned}
+          >
+            {rows(props.pinned, "Pinned")}
+          </Section>
+        ) : null}
         <Dispatching items={byGroup.dispatching} selectedId={selectedId} now={now} onSelect={props.onSelect} />
         {filtering && items.length === 0 ? (
           <p className="px-5 py-6 text-sm text-muted-foreground">Nothing matches.</p>
@@ -923,7 +972,7 @@ export const InboxPane = forwardRef<
                   {list.length === 0 ? (
                     <p className="px-5 pb-2 pt-0.5 text-xs text-muted-foreground/80">{props.loading ? "Loading…" : group.empty}</p>
                   ) : (
-                    rows(list, group.title, status)
+                    rows(list, group.title)
                   )}
                 </Section>
               );
@@ -968,7 +1017,7 @@ export const InboxPane = forwardRef<
                     {props.loading ? "Loading…" : group.empty}
                   </p>
                 ) : (
-                  rows(threadRows(list), group.title, group.id as Status)
+                  rows(threadRows(list), group.title)
                 )}
                 {group.id === "archived" && props.archivedMore ? (
                   <button
