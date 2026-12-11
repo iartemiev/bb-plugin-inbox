@@ -117,6 +117,8 @@ export const rpcContract = defineRpcContract({
   /** Close a workstream (it leaves the workstream view until new work lands in it), or reopen it. */
   setClosed: { input: z.object({ sectionId: z.string(), closed: z.boolean() }), output: z.object({ ok: z.literal(true) }) },
   /** Pin a workstream to the top of the inbox, or unpin it. */
+  /** Drop what we keep about a deleted workstream: its closed mark, pin and every note on it. */
+  forgetWorkstream: { input: z.object({ sectionId: z.string() }), output: z.object({ ok: z.literal(true) }) },
   setPinned: { input: z.object({ sectionId: z.string(), pinned: z.boolean() }), output: z.object({ ok: z.literal(true) }) },
   /** Replaces every note this source set before. */
   setSectionNotes: {

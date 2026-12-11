@@ -10,7 +10,7 @@ import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import type { Group, InboxItem } from "@/lib/inbox";
 import { threadRows, type Workstream } from "@/lib/workstreams";
-import { CloseWorkstream, GROUPS, InboxRows, Rollup, Section, useProviderById } from "./inbox";
+import { CloseWorkstream, DeleteWorkstream, EditableName, GROUPS, InboxRows, Rollup, Section, useProviderById } from "./inbox";
 
 export function WorkstreamColumn(props: {
   /** The workstream, or null while loading. */
@@ -28,6 +28,10 @@ export function WorkstreamColumn(props: {
   onSelect: (threadId: string) => void;
   onSetDone: (item: InboxItem, done: boolean) => void;
   onSetClosed: (sectionId: string, closed: boolean) => void;
+  /** Rejects with a message to show in the field. */
+  onRename: (sectionId: string, name: string) => Promise<unknown>;
+  /** Deletes the workstream; its threads become unfiled. */
+  onDelete: (sectionId: string) => Promise<unknown>;
   /** Close the column (the X). */
   onClose: () => void;
   /** On phones: back to the inbox list, in place of the X. */
@@ -46,6 +50,8 @@ export function WorkstreamColumn(props: {
     onSelect,
     onSetDone,
     onSetClosed,
+    onRename,
+    onDelete,
     onClose,
     onBack,
   } = props;
@@ -80,11 +86,25 @@ export function WorkstreamColumn(props: {
               <Icon name="PanelLeft" />
             </Button>
           ) : null}
-          <span className="min-w-0 flex-1 truncate px-1.5 text-[15px] font-semibold leading-5 tracking-tight" title={workstream.section.name}>
-            {workstream.section.name}
-          </span>
+          <EditableName name={workstream.section.name} onRename={(name) => onRename(id, name)} className="size-8 px-0">
+            <span className="min-w-0 flex-1 truncate px-1.5 text-[15px] font-semibold leading-5 tracking-tight" title={workstream.section.name}>
+              {workstream.section.name}
+            </span>
+          </EditableName>
           <span className="flex shrink-0 items-center gap-1 pr-0.5">
             {stateAction}
+            <DeleteWorkstream
+              workstream={workstream}
+              onDelete={async () => {
+                await onDelete(id);
+                onClose();
+              }}
+              trigger={
+                <Button variant="ghost" size="sm" aria-label={`Delete ${workstream.section.name}`} className="size-8 px-0">
+                  <Icon name="Trash2" />
+                </Button>
+              }
+            />
             {onBack ? null : (
               <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close workstream" className="size-8 px-0">
                 <Icon name="X" />

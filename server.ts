@@ -271,6 +271,13 @@ export default async function plugin(bb: BbPluginApi) {
       await saveClosed();
       return { ok: true as const };
     },
+    forgetWorkstream: async ({ sectionId }) => {
+      delete closed[sectionId];
+      delete pinned[sectionId];
+      for (const notes of Object.values(notesBySource)) delete notes[sectionId];
+      await Promise.all([saveClosed(), savePinned(), saveSectionNotes()]);
+      return { ok: true as const };
+    },
     setPinned: async ({ sectionId, pinned: isPinned }) => {
       if (isPinned) pinned[sectionId] = Date.now();
       else delete pinned[sectionId];

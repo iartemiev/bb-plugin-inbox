@@ -339,6 +339,8 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
               onSelect={select}
               onSetDone={markDone}
               onSetClosed={(id, closed) => void inbox.setClosed(id, closed)}
+              onRename={inbox.renameWorkstream}
+              onDelete={inbox.deleteWorkstream}
               onClose={toList}
               onBack={toList}
             />
@@ -430,6 +432,8 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
               onSelect={select}
               onSetDone={markDone}
               onSetClosed={(id, closed) => void inbox.setClosed(id, closed)}
+              onRename={inbox.renameWorkstream}
+              onDelete={inbox.deleteWorkstream}
               onClose={closeWorkstream}
             />
           </aside>

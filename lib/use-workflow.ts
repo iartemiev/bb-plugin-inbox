@@ -81,11 +81,26 @@ function useWorkflowState() {
     },
     [rpc],
   );
+  const forgetWorkstream = useCallback(
+    async (sectionId: string) => {
+      setState((s) => {
+        const closed = { ...s.closed };
+        const pinned = { ...s.pinned };
+        const notes = { ...s.notes };
+        delete closed[sectionId];
+        delete pinned[sectionId];
+        delete notes[sectionId];
+        return { ...s, closed, pinned, notes };
+      });
+      await rpc.call("forgetWorkstream", { sectionId });
+    },
+    [rpc],
+  );
   const dispatch = useCallback(
     async (input: DispatchInput) => (await rpc.call("dispatch", input)).threadId,
     [rpc],
   );
-  return { ...state, setDone, setClosed, setPinned, dispatch };
+  return { ...state, setDone, setClosed, setPinned, forgetWorkstream, dispatch };
 }
 
 /** How often open PRs are re-read, so reviews and merges show up without a new turn. */
@@ -152,7 +167,7 @@ const LIFECYCLES = { experimental_lifecycles: ["active", "archived"] } as const;
 export function useInbox() {
   // Archived threads too: they fill the Archived section, a page at a time.
   const { threads, projects, sections, status, experimental_archived: archived } = useSidebarThreads(LIFECYCLES);
-  const { routes, done, closed, pinned, notes, dispatcher, setDone, setClosed, setPinned, dispatch } = useWorkflowState();
+  const { routes, done, closed, pinned, notes, dispatcher, setDone, setClosed, setPinned, forgetWorkstream, dispatch } = useWorkflowState();
   const sdk = useSdk();
   // The model id's last segment reads well enough ("deepseek-v4p1-flash", "claude-haiku-5-5").
   const dispatcherLabel = dispatcher ? modelLabel(dispatcher.model) : null;
@@ -200,7 +215,21 @@ export function useInbox() {
     [workstreams],
   );
   const createWorkstream = useCallback(async (name: string) => (await sdk.threadSections.create({ name })).id, [sdk]);
+  const renameWorkstream = useCallback(
+    async (id: string, name: string) => void (await sdk.threadSections.update({ id, name })),
+    [sdk],
+  );
+  /** Deletes the section for good: its threads become unfiled. Then drops our own closed mark, pin and notes for it. */
+  const deleteWorkstream = useCallback(
+    async (id: string) => {
+      await sdk.threadSections.delete({ id });
+      await forgetWorkstream(id).catch(() => {});
+    },
+    [sdk, forgetWorkstream],
+  );
   return {
+    renameWorkstream,
+    deleteWorkstream,
     workstreams,
     workstreamOptions,
     createWorkstream,
@@ -433,6 +462,8 @@ export function workstreamPaneProps(inbox: ReturnType<typeof useInbox>, list: Re
     pinnedCollapsed: list.pinnedCollapsed,
     onTogglePinned: list.togglePinned,
     onSetPinned: (sectionId: string, pinned: boolean) => void inbox.setPinned(sectionId, pinned),
+    onRenameWorkstream: inbox.renameWorkstream,
+    onDeleteWorkstream: inbox.deleteWorkstream,
     closedWorkstreams: list.closedWorkstreams,
     workstreamOptions: inbox.workstreamOptions,
     closedOpen: list.closedOpen,

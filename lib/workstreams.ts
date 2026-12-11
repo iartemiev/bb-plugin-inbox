@@ -125,3 +125,9 @@ export function buildWorkstreams(
  */
 export const workstreamRowKey = (workstream: Workstream): string =>
   workstream.items.length === 1 ? workstream.items[0]!.thread.id : workstreamKey(workstream.section.id);
+
+/** The label to save for a rename, or null when there's nothing to save (empty or unchanged). */
+export const renamedLabel = (current: string, input: string): string | null => {
+  const next = input.trim();
+  return next && next !== current ? next : null;
+};

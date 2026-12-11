@@ -44,7 +44,7 @@ import { isPinnedItem } from "@/lib/pins";
 import type { PullRequest } from "@/lib/pull-requests";
 import { relativeTime, type InboxLayout } from "@/lib/use-workflow";
 import { workstreamKey } from "@/lib/view";
-import { statusOf, threadRows, workstreamRowKey, type Status, type StatusRow, type Workstream } from "@/lib/workstreams";
+import { renamedLabel, statusOf, threadRows, workstreamRowKey, type Status, type StatusRow, type Workstream } from "@/lib/workstreams";
 import { PrHoverCard } from "./pr-hover";
 
 export const GROUPS: ReadonlyArray<{ id: Group; title: string; empty: string }> = [
@@ -515,6 +515,8 @@ const WorkstreamRow = memo(function WorkstreamRow({
   now,
   onOpen,
   onSetPinned,
+  onRename,
+  onDelete,
 }: {
   workstream: Workstream;
   status: Status;
@@ -523,12 +525,28 @@ const WorkstreamRow = memo(function WorkstreamRow({
   onOpen: (workstream: Workstream) => void;
   /** Absent where workstreams can't be pinned (inside a workstream's own column). */
   onSetPinned?: (sectionId: string, pinned: boolean) => void;
+  /** Rename and delete live on the row, since a one-thread workstream opens its thread, not its view. */
+  onRename?: (sectionId: string, name: string) => Promise<unknown>;
+  onDelete?: (sectionId: string) => Promise<unknown>;
 }) {
+  const [editing, setEditing] = useState(false);
+  const hasActions = !!(onSetPinned || onRename || onDelete);
   const pinned = workstream.pinnedAt !== undefined;
   const quiet = status === "done";
   const color = STATUS_COLOR[status];
   const { note } = workstream;
   const hasCounts = workstream.needsYou + workstream.inProgress > 0;
+  if (editing && onRename) {
+    return (
+      <li role="presentation" className="px-2.5 py-2">
+        <InlineNameInput
+          name={workstream.section.name}
+          onRename={(name) => onRename(workstream.section.id, name)}
+          onDone={() => setEditing(false)}
+        />
+      </li>
+    );
+  }
   return (
     <li role="presentation" className="group/row relative">
       <button
@@ -563,7 +581,8 @@ const WorkstreamRow = memo(function WorkstreamRow({
             <span
               className={cn(
                 "shrink-0 text-[11px] tabular-nums text-muted-foreground",
-                onSetPinned && "pointer-fine:group-focus-within/row:invisible pointer-fine:group-hover/row:invisible",
+                hasActions &&
+                  "pointer-coarse:invisible pointer-fine:group-focus-within/row:invisible pointer-fine:group-hover/row:invisible",
               )}
             >
               {relativeTime(workstream.latestAt, now)}
@@ -582,16 +601,47 @@ const WorkstreamRow = memo(function WorkstreamRow({
         </span>
       </button>
       {/* Over the row's time, on hover: a sibling of the row's button, since buttons can't nest. */}
-      {onSetPinned ? (
-        <button
-          type="button"
-          onClick={() => onSetPinned(workstream.section.id, !pinned)}
-          aria-label={pinned ? "Unpin workstream" : "Pin workstream"}
-          title={pinned ? "Unpin" : "Pin"}
-          className="absolute right-1.5 top-1.5 flex size-7 pointer-coarse:hidden cursor-pointer items-center justify-center rounded-md text-muted-foreground opacity-0 transition-[opacity,color,background-color] duration-150 hover:bg-state-hover hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring group-hover/row:opacity-100"
-        >
-          <Icon name={pinned ? "PinOff" : "Pin"} fallback="Pin" className="size-3.5" />
-        </button>
+      {hasActions ? (
+        <span className="absolute right-1.5 top-1.5 z-10 flex items-center gap-0.5 rounded-md bg-background opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/row:opacity-100 pointer-coarse:opacity-100">
+          {onSetPinned ? (
+            <button
+              type="button"
+              onClick={() => onSetPinned(workstream.section.id, !pinned)}
+              aria-label={pinned ? "Unpin workstream" : "Pin workstream"}
+              title={pinned ? "Unpin" : "Pin"}
+              className="pointer-coarse:hidden flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-[color,background-color] duration-150 hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              <Icon name={pinned ? "PinOff" : "Pin"} fallback="Pin" className="size-3.5" />
+            </button>
+          ) : null}
+          {onRename ? (
+            <button
+              type="button"
+              aria-label={`Rename ${workstream.section.name}`}
+              title="Rename"
+              onClick={() => setEditing(true)}
+              className="flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-[color,background-color] duration-150 hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              <Icon name="Pencil" className="size-3.5" />
+            </button>
+          ) : null}
+          {onDelete ? (
+            <DeleteWorkstream
+              workstream={workstream}
+              onDelete={() => onDelete(workstream.section.id)}
+              trigger={
+                <button
+                  type="button"
+                  aria-label={`Delete ${workstream.section.name}`}
+                  title="Delete"
+                  className="flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-[color,background-color] duration-150 hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <Icon name="Trash2" className="size-3.5" />
+                </button>
+              }
+            />
+          ) : null}
+        </span>
       ) : null}
     </li>
   );
@@ -611,6 +661,8 @@ export function InboxRows({
   onOpenWorkstream,
   onSetDone,
   onSetPinned,
+  onRenameWorkstream,
+  onDeleteWorkstream,
 }: {
   rows: readonly StatusRow[];
   label: string;
@@ -628,6 +680,8 @@ export function InboxRows({
   onSetDone: (item: InboxItem, done: boolean) => void;
   /** Pin or unpin a workstream row; omit where that isn't offered. */
   onSetPinned?: (sectionId: string, pinned: boolean) => void;
+  onRenameWorkstream?: (sectionId: string, name: string) => Promise<unknown>;
+  onDeleteWorkstream?: (sectionId: string) => Promise<unknown>;
 }) {
   return (
     <ul role="listbox" aria-label={label} className="flex flex-col gap-0.5 px-2">
@@ -641,6 +695,8 @@ export function InboxRows({
             now={now}
             onOpen={(w) => (w.items.length === 1 ? onSelect(w.items[0]!.thread.id) : onOpenWorkstream(w.section.id))}
             onSetPinned={onSetPinned}
+            onRename={onRenameWorkstream}
+            onDelete={onDeleteWorkstream}
           />
         ) : (
           <InboxRow
@@ -710,6 +766,126 @@ export function CloseWorkstream({ workstream, onClose }: { workstream: Workstrea
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction onClick={onClose}>Close workstream</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** The field a workstream's name turns into: Enter saves, Escape cancels, empty or unchanged is a no-op. */
+function InlineNameInput({
+  name,
+  onRename,
+  onDone,
+}: {
+  name: string;
+  onRename: (name: string) => Promise<unknown>;
+  /** Leave the field, saved or not. */
+  onDone: () => void;
+}) {
+  const [value, setValue] = useState(name);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async () => {
+    const next = renamedLabel(name, value);
+    if (!next) return onDone();
+    try {
+      await onRename(next);
+      onDone();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+  return (
+    <div className="min-w-0 flex-1">
+      <input
+        autoFocus
+        value={value}
+        maxLength={200}
+        onChange={(event) => setValue(event.target.value)}
+        onFocus={(event) => event.target.select()}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") void submit();
+          if (event.key === "Escape") {
+            event.stopPropagation();
+            onDone();
+          }
+        }}
+        onBlur={onDone}
+        aria-label="Workstream name"
+        className="h-8 w-full rounded-lg border border-[var(--border-seam)] bg-background/70 px-2.5 text-[13px] font-normal outline-none placeholder:text-muted-foreground focus:border-[var(--input)]"
+      />
+      {error ? <p role="alert" className="mt-1 text-xs text-[var(--destructive-text)]">{error}</p> : null}
+    </div>
+  );
+}
+
+/** A workstream's name with a pencil that turns it into a field. */
+export function EditableName({
+  name,
+  onRename,
+  className,
+  children,
+}: {
+  name: string;
+  onRename: (name: string) => Promise<unknown>;
+  className?: string;
+  /** The read-only name. */
+  children: ReactNode;
+}) {
+  const [editing, setEditing] = useState(false);
+  if (editing) return <InlineNameInput name={name} onRename={onRename} onDone={() => setEditing(false)} />;
+  return (
+    <>
+      {children}
+      <button
+        type="button"
+        aria-label={`Rename ${name}`}
+        title="Rename"
+        onClick={() => setEditing(true)}
+        className={cn(headerButton, "text-muted-foreground", className)}
+      >
+        <Icon name="Pencil" className="size-3" />
+      </button>
+    </>
+  );
+}
+
+/** Deletes a workstream for good, after a confirmation that says its threads stay. */
+export function DeleteWorkstream({
+  workstream,
+  onDelete,
+  trigger,
+}: {
+  workstream: Workstream;
+  onDelete: () => Promise<unknown>;
+  trigger: ReactNode;
+}) {
+  const name = workstream.section.name;
+  const [error, setError] = useState<string | null>(null);
+  const count = workstream.items.length;
+  return (
+    <AlertDialog onOpenChange={() => setError(null)}>
+      <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete {name}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {count > 0 ? `Its ${count === 1 ? "thread is" : `${count} threads are`} kept and become unfiled. ` : ""}
+            Only the workstream is deleted, and this can't be undone.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {error ? <p role="alert" className="text-xs text-[var(--destructive-text)]">{error}</p> : null}
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            onClick={(event) => {
+              // Stay open if it fails, so the error shows.
+              event.preventDefault();
+              onDelete().catch((cause) => setError(cause instanceof Error ? cause.message : String(cause)));
+            }}
+          >
+            Delete workstream
+          </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -810,6 +986,8 @@ export const InboxPane = forwardRef<
     pinnedCollapsed: boolean;
     onTogglePinned: () => void;
     onSetPinned: (sectionId: string, pinned: boolean) => void;
+    onRenameWorkstream: (sectionId: string, name: string) => Promise<unknown>;
+    onDeleteWorkstream: (sectionId: string) => Promise<unknown>;
     closedWorkstreams: readonly Workstream[];
     workstreamOptions: readonly WorkstreamOption[];
     closedOpen: boolean;
@@ -839,6 +1017,8 @@ export const InboxPane = forwardRef<
       onOpenWorkstream={props.onOpenWorkstream}
       onSetDone={props.onSetDone}
       onSetPinned={props.onSetPinned}
+      onRenameWorkstream={props.onRenameWorkstream}
+      onDeleteWorkstream={props.onDeleteWorkstream}
     />
   );
   const byGroup = useMemo(() => {
@@ -988,7 +1168,18 @@ export const InboxPane = forwardRef<
                   {props.closedWorkstreams.map((w) => (
                     <li key={w.section.id} className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] text-muted-foreground">
                       <Icon name="Layers" className="size-3.5 shrink-0 opacity-70" />
-                      <span className="min-w-0 flex-1 truncate">{w.section.name}</span>
+                      <EditableName name={w.section.name} onRename={(name) => props.onRenameWorkstream(w.section.id, name)}>
+                        <span className="min-w-0 flex-1 truncate">{w.section.name}</span>
+                      </EditableName>
+                      <DeleteWorkstream
+                        workstream={w}
+                        onDelete={() => props.onDeleteWorkstream(w.section.id)}
+                        trigger={
+                          <button type="button" aria-label={`Delete ${w.section.name}`} title="Delete" className={cn(headerButton, "text-muted-foreground")}>
+                            <Icon name="Trash2" className="size-3" />
+                          </button>
+                        }
+                      />
                       <button type="button" onClick={() => props.onSetClosed(w.section.id, false)} className={cn(headerButton, "text-muted-foreground")}>
                         Reopen
                       </button>
