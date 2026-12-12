@@ -1,4 +1,4 @@
-// Data hooks for the Workflow page: bb's threads, our plugin state, PRs, and
+// Data hooks for the Inbox page: bb's threads, our plugin state, PRs, and
 // the derived inbox. Plus a couple of small UI helpers.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {

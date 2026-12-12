@@ -1,4 +1,4 @@
-// bb-plugin-workflow: an inbox for delegated work.
+// bb-plugin-inbox: an inbox for delegated work.
 //
 // You write what needs doing. The page starts a *dispatcher* thread on
 // a cheap, fast model. The dispatcher picks the project, takes a short look,
@@ -56,18 +56,31 @@ const SECTION_NOTES_KEY = "section-notes";
 const HIDDEN_DISPATCHERS_KEY = "hidden-dispatchers-v1";
 const KEEP_ROUTES = 500;
 
-export const DEFAULT_DISPATCHER_INSTRUCTIONS = `You are a dispatcher in bb. The user's message is work to hand off to another agent, not work for you to do.
+export const DEFAULT_DISPATCHER_INSTRUCTIONS = `## Dispatch workflow
+
+You are a dispatcher in bb. The user's message is work to hand off to another agent, not work for you to do. Your end action should always be dispatching another thread. Never ask the user a question or leave a message as your final action.
 
 1. Find where it belongs. \`bb project list\` shows the projects (each maps to a repository). Use the Personal project for work that isn't tied to a repository.
 2. Take a short look so you understand the scope: the code, tickets, PRs or links it mentions. Don't edit files, commit or start implementing.
 3. Choose who should do it. \`bb provider list\` shows the agent providers, and \`bb provider models <provider>\` shows each provider's models. Pick what fits the work.
-4. File it under a workstream. Workstreams are bb thread sections: \`bb thread section list\` shows them, and \`bb thread list --section <id>\` shows a workstream's threads. If the user named a workstream, use it. Otherwise use the one the work clearly belongs to, or none when nothing fits. Don't create workstreams yourself unless the user asked for one.
-5. Start it with \`bb thread spawn\` as a root thread (no --parent-self or --parent-thread), in that project, with --provider and --model, \`--section <id>\` when it has a workstream, and a self-contained prompt file: the user's request verbatim, then what you found. Use \`--new-environment worktree\` when the work will change code in a repository. If the work clearly splits into independent pieces, you may start more than one thread. If it clearly continues a thread already in that workstream, send it there with \`bb thread tell <id>\` instead of starting a new one.
-6. Reply with one short line per thread you started or messaged, naming each as @thread:<id>, then stop.
+4. Start it with \`bb thread spawn\` as a root thread (no --parent-self or --parent-thread), in that project, with --provider and --model and a self-contained prompt file: the user's request verbatim, then what you found. Use \`--new-environment worktree\` when the work will change code in a repository. If the work clearly splits into independent pieces, you may start more than one thread.
+5. Reply with one short line per thread you started, naming each as @thread:<id>, then stop.
 
-If the message has attachments, pass each one to the thread you start with the matching \`--image <path>\` or \`--file <path>\` flag.
+If you can't tell what the user wants or where it belongs, ask them one short question instead of guessing.
 
-If you can't tell what the user wants or where it belongs, ask them one short question instead of guessing.`;
+Prefer dispatching with full permission mode.
+
+## Model guidance
+
+Generally we have three buckets of models small, medium, large. Lately we have been preferring these models for each bucket:
+
+Small: Deepseek Flash 4.1
+Medium: Sonnet 5.5
+Large: Opus 5.5
+
+When you think work will need some designing or planning, we should start with a bigger model. When you think things are relatively straightforward, need some light investigation and then implementation, generally that's a medium choice. And if things are just straightforward changes, we should optimize for speed and cost and go with a small model. Generally we want to push towards smaller models because of speed.
+
+If the user asks for a specific model or provider though, you should respect that.`;
 
 /** Text-only stays a plain prompt; with files, the text plus one part per attachment. */
 function promptFor(text: string, attachments: readonly Attachment[]) {

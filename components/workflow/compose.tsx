@@ -211,7 +211,7 @@ function JustSent({
                   </span>
                   <span className="flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors duration-150 group-hover/card:bg-state-hover">
                     Open
-                    <Icon name="workflow/arrow-right" className="size-3.5" />
+                    <Icon name="inbox/arrow-right" className="size-3.5" />
                   </span>
                 </button>
               </li>
@@ -226,7 +226,7 @@ function JustSent({
           {dispatcherId && dispatcher ? (
             <Button size="sm" variant={state === "asking" ? "default" : "secondary"} onClick={() => onOpen(dispatcherId)} className="shrink-0 gap-1">
               {state === "asking" ? "Answer" : "Watch"}
-              <Icon name="workflow/arrow-right" className="size-3.5" />
+              <Icon name="inbox/arrow-right" className="size-3.5" />
             </Button>
           ) : null}
         </div>

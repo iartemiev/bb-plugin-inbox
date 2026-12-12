@@ -106,7 +106,7 @@ export function describeReason(reason: Reason): { icon: string; color: string; t
         ? { icon: "CircleCheck", color: "--timeline-accent", text: "Finished with a new reply" }
         : { icon: "CircleCheck", color: "--muted-foreground", text: "Finished" };
     case "dispatching":
-      return { icon: "workflow/send", color: "--muted-foreground", text: "Finding the right project and model" };
+      return { icon: "inbox/send", color: "--muted-foreground", text: "Finding the right project and model" };
     case "working":
       return {
         icon: "Clock",
@@ -279,7 +279,7 @@ const InboxRow = memo(function InboxRow({
             <span className="mt-1 flex min-w-0 items-center gap-1.5 text-xs leading-5 text-muted-foreground">
               {item.dispatchedBy ? (
                 <span title="Dispatched from here" className="inline-flex shrink-0">
-                  <Icon name="workflow/send" className="size-3 opacity-70" />
+                  <Icon name="inbox/send" className="size-3 opacity-70" />
                 </span>
               ) : null}
               {provider ? (
@@ -395,7 +395,7 @@ function Dispatching({
   return (
     <section aria-label="Dispatching" className="mx-3 mb-2 mt-1 rounded-xl border border-[var(--border-seam)] bg-background/50 p-1">
       <h2 className="flex items-center gap-1.5 px-2 pb-0.5 pt-1.5 text-[11px] font-medium text-muted-foreground">
-        <Icon name="workflow/send" className="size-3" />
+        <Icon name="inbox/send" className="size-3" />
         Dispatching
       </h2>
       <ul className="flex flex-col">

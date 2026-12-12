@@ -1,9 +1,9 @@
-// Experiment: the Workflow inbox as bb's sidebar thread list, so it stays
+// Experiment: the inbox as bb's sidebar thread list, so it stays
 // beside whatever you're looking at. bb shows it in place of its own list
 // while this plugin is enabled; Settings → Appearance → Sidebar switches back.
 //
-// Rows open in the Workflow page by default, or in bb's own thread view
-// (Settings → Workflow → Sidebar inbox). The page drops its own inbox column while this is on screen.
+// Rows open in the Inbox page by default, or in bb's own thread view
+// (Settings → Inbox → Sidebar inbox). The page drops its own inbox column while this is on screen.
 import { useEffect, useRef } from "react";
 import { useBbNavigate, type PluginThreadListProps } from "@get-bb/plugin-sdk/app";
 import { sidebarInbox, useSidebarInbox } from "@/lib/sidebar-inbox";
@@ -12,7 +12,7 @@ import type { InboxItem } from "@/lib/inbox";
 import { COMPOSE, pagePath, parsePage, viewKey } from "@/lib/view";
 import { InboxPane } from "./inbox";
 
-const PANEL_PATH = "workflow";
+const PANEL_PATH = "inbox";
 
 export function SidebarInbox({ activeThreadId, onNavigate }: PluginThreadListProps) {
   const navigate = useBbNavigate();
@@ -24,7 +24,7 @@ export function SidebarInbox({ activeThreadId, onNavigate }: PluginThreadListPro
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => sidebarInbox.mount(), []);
 
-  // Highlight what's open: the Workflow page's workstream column and thread, else bb's own thread route.
+  // Highlight what's open: the Inbox page's workstream column and thread, else bb's own thread route.
   const page = parsePage(view);
   const openWorkstreamId = page.workstreamId;
   const openId = view ? (page.view.kind === "thread" ? page.view.threadId : "") : activeThreadId;

@@ -1,6 +1,6 @@
-// What the Workflow page's sub-path shows: …/workflow/<threadId>, …/workflow/new (compose)
-// or …/workflow/inbox (the phone's list), each optionally behind a workstream's column:
-// …/workflow/ws/<sectionId>[/<threadId>|new].
+// What the Inbox page's sub-path shows: …/inbox/<threadId>, …/inbox/new (compose)
+// or …/inbox/inbox (the phone's list), each optionally behind a workstream's column:
+// …/inbox/ws/<sectionId>[/<threadId>|new].
 export const COMPOSE = "new";
 export const LIST = "inbox";
 const WORKSTREAM = "ws";

@@ -1,4 +1,4 @@
-// Shared between the Workflow page and the sidebar inbox (an experiment: the
+// Shared between the Inbox page and the sidebar inbox (an experiment: the
 // inbox as bb's sidebar thread list). Both run in this plugin's one app bundle,
 // so a small in-memory store is enough:
 //

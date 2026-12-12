@@ -1,4 +1,4 @@
-// Sorts bb's threads into the Workflow inbox. It is pure, so the rules live in
+// Sorts bb's threads into the inbox. It is pure, so the rules live in
 // one place:
 //
 // - Only root threads are items. Sub-threads roll up under their root and

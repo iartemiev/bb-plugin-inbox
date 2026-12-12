@@ -207,7 +207,7 @@ export function DispatcherSettings() {
 }
 
 const OPEN_IN: ReadonlyArray<{ id: OpenIn; label: string }> = [
-  { id: "workflow", label: "Workflow" },
+  { id: "workflow", label: "Inbox page" },
   { id: "native", label: "bb thread view" },
 ];
 
@@ -217,7 +217,7 @@ export function SidebarInboxSettings() {
   return (
     <Row
       title="Open threads in"
-      description="Where a row in the sidebar inbox opens its thread: the Workflow page, with its header and PRs, or bb's own thread view. Saved on this device."
+      description="Where a row in the sidebar inbox opens its thread: the Inbox page, with its header and PRs, or bb's own thread view. Saved on this device."
     >
       <div role="radiogroup" aria-label="Open threads in" className="flex rounded-lg bg-[var(--surface-recessed)] p-0.5">
         {OPEN_IN.map((option) => (

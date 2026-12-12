@@ -1,11 +1,11 @@
-// The Workflow page: an inbox for delegated work.
+// The Inbox page: an inbox for delegated work.
 //
 // Left: the inbox (resizable, hideable), in three sections: Needs you, In
 // progress and Done. Right: either the compose view ("What needs doing?"),
 // which hands your words to a dispatcher agent, or the selected item: its
 // header and bb's own live chat, where you answer questions and approvals
 // natively. Opening a workstream adds a column (resizable) between the two
-// (…/workflow/ws/<sectionId>[/<threadId>]): its threads by status, beside
+// (…/inbox/ws/<sectionId>[/<threadId>]): its threads by status, beside
 // whatever the main pane shows, until you close it. Everything comes from
 // bb's thread state (lib/inbox.ts).
 //
@@ -35,7 +35,7 @@ import { COMPOSE, LIST, pagePath, parsePage, parseView, viewKey, workstreamIdOfK
 import { sidebarInbox, useSidebarInbox } from "@/lib/sidebar-inbox";
 import { GROUPS, InboxPane } from "@/components/workflow/inbox";
 
-const PANEL_PATH = "workflow";
+const PANEL_PATH = "inbox";
 const INBOX_WIDTH = { min: 300, default: 400, max: 720 };
 const COLUMN_WIDTH = { min: 260, default: 340, max: 560 };
 
@@ -136,8 +136,8 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
     return () => sidebarInbox.setView("");
   }, [subPath]);
 
-  // Selection lives in the URL (…/workflow/<threadId>); …/workflow/new is the compose view.
-  // …/workflow/ws/<sectionId>[/<main>] adds a workstream's column beside either.
+  // Selection lives in the URL (…/inbox/<threadId>); …/inbox/new is the compose view.
+  // …/inbox/ws/<sectionId>[/<main>] adds a workstream's column beside either.
   const { view, workstreamId } = parsePage(subPath);
   const mainKey = viewKey(view);
   const urlKey = pagePath(workstreamId, mainKey);
@@ -198,7 +198,7 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
 
   // bb opens the panel at its bare root when you come back from another rail
   // item. Treat that as "where was I?" and restore the last view, replacing
-  // the entry. An explicit New task lives at …/workflow/new, so it sticks.
+  // the entry. An explicit New task lives at …/inbox/new, so it sticks.
   const [lastOpen, setLastOpen] = usePersistentState<string>("last-open", COMPOSE);
   // On a phone, start from the inbox instead.
   useEffect(() => {
@@ -492,16 +492,16 @@ function WorkflowPage({ subPath }: PluginNavPanelProps) {
 }
 
 export default definePluginApp((app) => {
-  app.slots.navPanel({ id: "workflow", title: "Workflow", icon: "ListTodo", path: PANEL_PATH, component: WorkflowPage });
+  app.slots.navPanel({ id: "inbox", title: "Inbox", icon: "ListTodo", path: PANEL_PATH, component: WorkflowPage });
   // The same inbox as a kanban board: Needs you / Working / Done, one card per workstream.
-  app.slots.navPanel({ id: "workflow-board", title: "Board", icon: "Columns2", path: "workflow-board", component: BoardPage });
+  app.slots.navPanel({ id: "board", title: "Board", icon: "Columns2", path: "board", component: BoardPage });
   // Experiment: the inbox as bb's sidebar thread list. bb uses it in place of
   // its own list while this plugin is enabled; switch back under Settings →
   // Appearance → Sidebar, or delete this registration.
   app.slots.experimental_threadList({
     id: "inbox",
-    title: "Workflow inbox",
-    description: "Your Workflow inbox in place of the thread list: what needs you, what's running, what's done.",
+    title: "Inbox",
+    description: "Your inbox in place of the thread list: what needs you, what's running, what's done.",
     component: SidebarInbox,
   });
   app.slots.settingsSection({
@@ -523,7 +523,7 @@ export default definePluginApp((app) => {
     id: THREADS_TAB.id,
     title: "Threads",
     tooltip: "The open thread's dispatcher, parents and sub-threads",
-    icon: "workflow/tree",
+    icon: "inbox/tree",
     layout: "flush",
     context: THREADS_TAB.context,
     availability: "fixed",

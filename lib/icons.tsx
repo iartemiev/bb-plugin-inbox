@@ -22,10 +22,10 @@ const svg = (paths: string[]) =>
   };
 
 export const ICON = {
-  send: "workflow/send",
-  arrowRight: "workflow/arrow-right",
-  panelRight: "workflow/panel-right",
-  tree: "workflow/tree",
+  send: "inbox/send",
+  arrowRight: "inbox/arrow-right",
+  panelRight: "inbox/panel-right",
+  tree: "inbox/tree",
 } as const;
 
 export function registerWorkflowIcons(app: PluginAppBuilder) {

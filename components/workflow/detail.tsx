@@ -106,7 +106,7 @@ function FieldLink({ children, onClick, title }: { children: ReactNode; onClick:
       className="group inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded text-left transition-colors duration-150 hover:text-[var(--timeline-accent)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
     >
       {children}
-      <Icon name="workflow/arrow-right" className="size-3 shrink-0 opacity-50 group-hover:opacity-100" />
+      <Icon name="inbox/arrow-right" className="size-3 shrink-0 opacity-50 group-hover:opacity-100" />
     </button>
   );
 }
@@ -245,7 +245,7 @@ export function Detail({
           <dl className="grid w-full max-w-[24rem] shrink-0 grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-[13px] leading-5 @2xl:w-[22rem]">
             {isDispatcher ? (
               <Field label="Role">
-                <Icon name="workflow/send" className="size-3.5 shrink-0 text-muted-foreground" />
+                <Icon name="inbox/send" className="size-3.5 shrink-0 text-muted-foreground" />
                 <span className="truncate">
                   Dispatcher
                   {dispatcherLabel ? <span className="truncate text-muted-foreground">{dispatcherLabel}</span> : null}
@@ -512,7 +512,7 @@ export function Detail({
               aria-pressed={threadsTab.showing}
               className="w-8 px-0"
             >
-              <Icon name="workflow/panel-right" />
+              <Icon name="inbox/panel-right" />
             </Button>
             <span aria-hidden className="mx-0.5 h-5 w-px bg-[var(--border-seam)]" />
             <Button

@@ -1,10 +1,10 @@
-// The Threads tab in bb's side panel on the Workflow page, and a hook to
+// The Threads tab in bb's side panel on the Inbox page, and a hook to
 // show or hide it from the page.
 import { experimental_useAppPanel as useAppPanel, experimental_usePanelTabs as usePanelTabs } from "@get-bb/plugin-sdk/app";
 
 export const THREADS_TAB = {
   id: "threads",
-  context: { kind: "nav-panel", panelId: "workflow" },
+  context: { kind: "nav-panel", panelId: "inbox" },
   availability: "fixed",
 } as const;
 

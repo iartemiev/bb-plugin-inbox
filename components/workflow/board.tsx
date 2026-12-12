@@ -1,6 +1,6 @@
 // The Board page: the inbox as a kanban board. Three columns — Needs you,
 // Working, Done — each holding one card per workstream (plus a "No workstream"
-// card). A card lists its threads; clicking one opens it in the Workflow page.
+// card). A card lists its threads; clicking one opens it in the Inbox page.
 // Reuses the inbox's own tiles, rollup and close control so the two views read
 // the same.
 import { ThreadTitle, useBbNavigate } from "@get-bb/plugin-sdk/app";
@@ -10,7 +10,7 @@ import { boardColumns, type Column } from "@/lib/board";
 import { useInbox } from "@/lib/use-workflow";
 import { CloseWorkstream, Rollup, Tile } from "@/components/workflow/inbox";
 
-const PANEL_PATH = "workflow";
+const PANEL_PATH = "inbox";
 
 /** The board's columns, in order, with the line each shows while empty. */
 const COLUMNS: ReadonlyArray<{ id: Column; title: string; empty: string }> = [

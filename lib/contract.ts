@@ -1,4 +1,4 @@
-// What the Workflow page's server and app share: schemas, the RPC contract
+// What the Inbox page's server and app share: schemas, the RPC contract
 // and realtime event names. Kept free of server-only code (Node modules), so
 // the app bundle can import it.
 import { z } from "zod";

@@ -1,6 +1,6 @@
-// Workflow shortcuts as bb-native commands. They appear in bb's command
+// Inbox shortcuts as bb-native commands. They appear in bb's command
 // palette and its keyboard hints, and you can rebind them in bb's settings.
-// Commands run outside React, so they reach the open Workflow page through
+// Commands run outside React, so they reach the open Inbox page through
 // this small event bus. They're only available while the page is open.
 import { useEffect, useRef } from "react";
 import type { PluginAppBuilder, PluginCommandShortcut } from "@get-bb/plugin-sdk/app";
@@ -11,13 +11,13 @@ const bus = new EventTarget();
 let openPages = 0;
 
 const COMMANDS: ReadonlyArray<{ id: WorkflowCommand; title: string; shortcut?: PluginCommandShortcut }> = [
-  { id: "new-task", title: "Workflow: New task", shortcut: { key: "n", mod: true, alt: true } },
-  { id: "mark-done", title: "Workflow: Mark done", shortcut: { key: "e", mod: true, alt: true } },
-  { id: "toggle-inbox", title: "Workflow: Show or hide inbox", shortcut: { key: "b", mod: true, alt: true } },
-  { id: "search", title: "Workflow: Search inbox", shortcut: { key: "f", mod: true, alt: true } },
-  { id: "next", title: "Workflow: Next item in inbox", shortcut: { key: "j", mod: true, alt: true } },
-  { id: "previous", title: "Workflow: Previous item in inbox", shortcut: { key: "k", mod: true, alt: true } },
-  { id: "close", title: "Workflow: Close thread and go to New task" },
+  { id: "new-task", title: "Inbox: New task", shortcut: { key: "n", mod: true, alt: true } },
+  { id: "mark-done", title: "Inbox: Mark done", shortcut: { key: "e", mod: true, alt: true } },
+  { id: "toggle-inbox", title: "Inbox: Show or hide inbox", shortcut: { key: "b", mod: true, alt: true } },
+  { id: "search", title: "Inbox: Search inbox", shortcut: { key: "f", mod: true, alt: true } },
+  { id: "next", title: "Inbox: Next item in inbox", shortcut: { key: "j", mod: true, alt: true } },
+  { id: "previous", title: "Inbox: Previous item in inbox", shortcut: { key: "k", mod: true, alt: true } },
+  { id: "close", title: "Inbox: Close thread and go to New task" },
 ];
 
 export function registerWorkflowCommands(app: PluginAppBuilder) {

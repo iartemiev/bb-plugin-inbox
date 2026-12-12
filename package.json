@@ -1,5 +1,5 @@
 {
-  "name": "bb-plugin-workflow",
+  "name": "bb-plugin-inbox",
   "version": "0.1.0",
   "type": "module",
   "engines": {
@@ -7,8 +7,8 @@
     "bbPluginSdk": ">=0.6.157"
   },
   "bb": {
-    "name": "Workflow [Experimental]",
-    "description": "An inbox for delegated work: start work in one sentence (a fast triage agent routes it to the right model), and see what needs you, what's running and what's done.",
+    "name": "Inbox",
+    "description": "An inbox for delegated work: describe a task in one sentence, a fast dispatcher agent routes it to the right project and model, and you see what needs you, what's running and what's done.",
     "branding": {
       "icon": "ListTodo"
     },

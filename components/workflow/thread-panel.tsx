@@ -193,7 +193,7 @@ export function ThreadPanel({
                   <span className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-4 text-muted-foreground">
                     {dispatcher ? (
                       <>
-                        <Icon name="workflow/send" className="size-3" />
+                        <Icon name="inbox/send" className="size-3" />
                         Dispatcher
                       </>
                     ) : thread ? (
