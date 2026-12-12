@@ -12,7 +12,7 @@ progress** and **Done**.
 Requires bb 0.50 or later.
 
 ```sh
-bb plugin install https://github.com/OWNER/bb-plugin-inbox --yes
+bb plugin install https://github.com/koennjb/bb-plugin-inbox --yes
 ```
 
 Then open **Inbox** in bb's sidebar.

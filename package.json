@@ -1,6 +1,11 @@
 {
   "name": "bb-plugin-inbox",
   "version": "0.1.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/koennjb/bb-plugin-inbox.git"
+  },
   "type": "module",
   "engines": {
     "bb": ">=0.50",
