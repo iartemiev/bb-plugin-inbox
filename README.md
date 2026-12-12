@@ -7,6 +7,8 @@ project, provider and model, and starts the work as a normal bb thread. The
 inbox then shows every root thread in three sections: **Needs you**, **In
 progress** and **Done**.
 
+![A one-sentence task goes to a dispatcher agent, which starts threads that show up in the inbox under Needs you, In progress and Done](.github/how-it-works.svg)
+
 ## Install
 
 Requires bb 0.50 or later.

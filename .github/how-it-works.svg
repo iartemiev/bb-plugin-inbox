@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="400" viewBox="0 0 920 400" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <style>
+    .bg { fill: #ffffff; }
+    .card { fill: #f6f8fa; stroke: #d0d7de; }
+    .panel { fill: #ffffff; stroke: #d0d7de; }
+    .row { fill: #f6f8fa; }
+    .t { fill: #1f2328; }
+    .m { fill: #59636e; }
+    .line { stroke: #8c959f; }
+    .head { fill: #f6f8fa; }
+    .needs { fill: #bf8700; }
+    .work { fill: #0969da; }
+    .done { fill: #1a7f37; }
+    .chip { fill: #ddf4ff; }
+    .chipt { fill: #0969da; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .card { fill: #161b22; stroke: #30363d; }
+      .panel { fill: #0d1117; stroke: #30363d; }
+      .row { fill: #161b22; }
+      .t { fill: #e6edf3; }
+      .m { fill: #9198a1; }
+      .line { stroke: #6e7681; }
+      .head { fill: #161b22; }
+      .needs { fill: #d29922; }
+      .work { fill: #4493f8; }
+      .done { fill: #3fb950; }
+      .chip { fill: #121d2f; }
+      .chipt { fill: #4493f8; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" class="m"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" width="920" height="400" rx="12"/>
+
+  <!-- 1. New task -->
+  <text class="m" x="32" y="44" font-size="12" font-weight="600" letter-spacing="0.6">1 · NEW TASK</text>
+  <rect class="card" x="32" y="58" width="220" height="112" rx="10"/>
+  <text class="t" x="48" y="88" font-size="14">Fix the flaky login test</text>
+  <text class="t" x="48" y="108" font-size="14">and the redirect after</text>
+  <text class="t" x="48" y="128" font-size="14">sign-out</text>
+  <text class="m" x="48" y="156" font-size="12">⌘⌥N · one sentence</text>
+
+  <path class="line" d="M142 176 V214" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+
+  <!-- 2. Dispatcher -->
+  <text class="m" x="32" y="238" font-size="12" font-weight="600" letter-spacing="0.6">2 · DISPATCHER</text>
+  <rect class="card" x="32" y="252" width="220" height="112" rx="10"/>
+  <text class="t" x="48" y="280" font-size="14">A fast, cheap agent:</text>
+  <text class="m" x="48" y="302" font-size="13">picks the project</text>
+  <text class="m" x="48" y="322" font-size="13">picks provider + model</text>
+  <text class="m" x="48" y="342" font-size="13">runs bb thread spawn</text>
+
+  <path class="line" d="M258 308 C 300 308, 300 200, 336 200" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+
+  <!-- 3. Inbox -->
+  <text class="m" x="344" y="44" font-size="12" font-weight="600" letter-spacing="0.6">3 · INBOX</text>
+  <rect class="panel" x="344" y="58" width="544" height="306" rx="10"/>
+
+  <!-- Needs you -->
+  <circle class="needs" cx="368" cy="86" r="4"/>
+  <text class="t" x="380" y="91" font-size="13" font-weight="600">Needs you</text>
+  <text class="m" x="458" y="91" font-size="13">2</text>
+  <rect class="row" x="356" y="102" width="520" height="34" rx="6"/>
+  <text class="t" x="370" y="124" font-size="13">Fix flaky login test</text>
+  <text class="m" x="560" y="124" font-size="12">asks: keep the retry or remove it?</text>
+  <text class="m" x="840" y="124" font-size="12">2m</text>
+  <rect class="row" x="356" y="140" width="520" height="34" rx="6"/>
+  <text class="t" x="370" y="162" font-size="13">Add CSV export</text>
+  <rect class="chip" x="560" y="148" width="58" height="18" rx="9"/>
+  <text class="chipt" x="571" y="161" font-size="11">PR #42</text>
+  <text class="m" x="628" y="162" font-size="12">ready for review</text>
+  <text class="m" x="834" y="162" font-size="12">14m</text>
+
+  <!-- In progress -->
+  <circle class="work" cx="368" cy="200" r="4"/>
+  <text class="t" x="380" y="205" font-size="13" font-weight="600">In progress</text>
+  <text class="m" x="466" y="205" font-size="13">2</text>
+  <rect class="row" x="356" y="216" width="520" height="34" rx="6"/>
+  <text class="t" x="370" y="238" font-size="13">Fix sign-out redirect</text>
+  <text class="m" x="560" y="238" font-size="12">Sonnet · working</text>
+  <text class="m" x="840" y="238" font-size="12">1m</text>
+  <rect class="row" x="356" y="254" width="520" height="34" rx="6"/>
+  <text class="t" x="370" y="276" font-size="13">Upgrade to React 19</text>
+  <text class="m" x="560" y="276" font-size="12">Opus · 3 sub-threads</text>
+  <text class="m" x="834" y="276" font-size="12">22m</text>
+
+  <!-- Done -->
+  <circle class="done" cx="368" cy="314" r="4"/>
+  <text class="t" x="380" y="319" font-size="13" font-weight="600">Done</text>
+  <text class="m" x="418" y="319" font-size="13">5</text>
+  <rect class="row" x="356" y="328" width="520" height="28" rx="6"/>
+  <text class="m" x="370" y="347" font-size="13">Rename settings page</text>
+  <text class="m" x="840" y="347" font-size="12">1h</text>
+</svg>
